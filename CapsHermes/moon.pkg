@@ -1,0 +1,30 @@
+// Hermes engine extensions serving opraying/caps capabilities to guests.
+import {
+  "opraying/caps/Audio" @caps_audio,
+  "opraying/caps/Clipboard" @caps_clipboard,
+  "opraying/caps/Crypto" @caps_crypto,
+  "opraying/caps/Db" @caps_db,
+  "opraying/caps/DesktopIo" @caps_desktop_io,
+  "opraying/caps/Fs" @caps_fs,
+  "opraying/caps/Hotkeys" @caps_hotkeys,
+  "opraying/caps/Intl" @caps_intl,
+  "opraying/caps/Permissions" @caps_permissions,
+  "opraying/caps/Tray" @caps_tray,
+  "opraying/caps/Window" @caps_window,
+  "opraying/caps/CapPacket" @packet,
+  "opraying/ui-hermes/HermesExtension" @extension,
+  "opraying/caps/CapBundle" @caps_bundle,
+  "opraying/hermes/HermesRuntime",
+  "opraying/hermes/HostSession",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+
+import {
+  "opraying/ui-hermes/HermesSession" @guest_session,
+  "opraying/ui-host/UiHost",
+  "opraying/ui-host/HostTesting",
+} for "wbtest"
+
+supported_targets = "native"

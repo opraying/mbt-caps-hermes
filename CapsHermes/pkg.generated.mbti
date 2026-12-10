@@ -1,0 +1,124 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/caps-hermes/CapsHermes"
+
+import {
+  "opraying/caps/CapBundle",
+  "opraying/caps/Crypto",
+  "opraying/caps/Db",
+  "opraying/caps/DesktopIo",
+  "opraying/caps/Fs",
+  "opraying/caps/Hotkeys",
+  "opraying/caps/Permissions",
+  "opraying/caps/Tray",
+  "opraying/ui-hermes/HermesExtension",
+  "opraying/webaudio/WebAudio",
+}
+
+// Values
+pub fn audio_extension(audio_driver? : &@WebAudio.AudioOutputDriver?, audio_codec? : &@WebAudio.AudioCodecDriver?, audio_input? : &@WebAudio.AudioInputDriver?, permission_driver? : &@Permissions.PermissionDriver?, prelude? : Bytes?) -> @HermesExtension.EngineExtension
+
+pub fn build_caps_extensions(config? : CapsExtensionsConfig, extra? : Array[@HermesExtension.EngineExtension]) -> Array[@HermesExtension.EngineExtension]
+
+pub fn canonicalize_session_fs_path(String) -> Result[String, String]
+
+pub fn clipboard_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
+
+pub fn crypto_extension(sha256? : ((Bytes) -> Bytes)?, random_bytes? : ((Int32) -> Result[Bytes, String])?, crypto_driver? : &@Crypto.CryptoDriver?, prelude? : Bytes?) -> @HermesExtension.EngineExtension
+
+pub fn db_extension(db_driver? : &@Db.SqliteDriver?, data_dir? : String?, fs_disk? : @Fs.FsDiskOps?) -> @HermesExtension.EngineExtension
+
+pub fn disk_kv_storage_extension(String, (String) -> Result[Bytes, String], (String, Bytes) -> Result[Unit, String]) -> @HermesExtension.EngineExtension
+
+pub fn ecosystem_caps_extension(CapsExtensionsConfig, registry? : EcosystemCapRegistry, on_materialize? : () -> Unit) -> @HermesExtension.EngineExtension
+
+pub fn ecosystem_error_json(String) -> String
+
+pub fn file_panel_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
+
+pub fn fs_b64_encode(Bytes) -> String
+
+pub fn fs_extension(data_dir? : String?, fs_root? : String?, fs_disk? : @Fs.FsDiskOps?) -> @HermesExtension.EngineExtension
+
+pub fn fs_json_quote(String) -> String
+
+pub fn hotkeys_extension(hotkey_driver? : &@Hotkeys.HotkeyDriver?) -> @HermesExtension.EngineExtension
+
+pub fn intl_extension() -> @HermesExtension.EngineExtension
+
+pub fn io_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
+
+pub fn net_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
+
+pub fn secrets_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
+
+pub fn storage_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
+
+pub fn tray_extension(tray_driver? : &@Tray.TrayDriver?) -> @HermesExtension.EngineExtension
+
+pub fn verify_session_fs_jail(String, String) -> Result[String, String]
+
+pub fn window_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
+
+// Errors
+
+// Types and methods
+pub struct CapsExtensionsBundle {
+  extensions : Array[@HermesExtension.EngineExtension]
+  // private fields
+}
+pub fn CapsExtensionsBundle::dnd_host(Self) -> @DesktopIo.DndHost
+pub fn CapsExtensionsBundle::extensions(Self) -> Array[@HermesExtension.EngineExtension]
+pub fn CapsExtensionsBundle::new(config? : CapsExtensionsConfig) -> Self
+pub fn CapsExtensionsBundle::push_file_drop(Self, @DesktopIo.FileDropEvent) -> Unit
+
+pub(all) struct CapsExtensionsConfig {
+  bundle : @CapBundle.NativeCapBundle
+  preludes : CapsPreludes
+  width : Double
+  height : Double
+  scale : Double
+  sha256 : ((Bytes) -> Bytes)?
+  random_bytes : ((Int32) -> Result[Bytes, String])?
+  data_dir : String?
+  fs_root : String?
+  fs_disk : @Fs.FsDiskOps?
+  title : String
+  window_chrome : String?
+  titlebar_style : String
+  window_material : String?
+  transparent : Bool
+  window_set_title : ((String) -> Unit)?
+  window_start_drag : (() -> Unit)?
+  window_minimize : (() -> Unit)?
+  window_toggle_maximize : (() -> Unit)?
+  window_close : (() -> Unit)?
+  window_resize : ((Double, Double) -> Unit)?
+  window_configure : ((String) -> Unit)?
+  ecosystem_dispatcher : ((String, String, String) -> String)?
+  monotonic_nanos : () -> Int64
+}
+pub fn CapsExtensionsConfig::default(bundle? : @CapBundle.NativeCapBundle, preludes? : CapsPreludes, width? : Double, height? : Double, scale? : Double, sha256? : ((Bytes) -> Bytes)?, random_bytes? : ((Int32) -> Result[Bytes, String])?, data_dir? : String?, fs_root? : String?, fs_disk? : @Fs.FsDiskOps?, title? : String, window_chrome? : String?, titlebar_style? : String, window_material? : String?, transparent? : Bool, window_set_title? : ((String) -> Unit)?, window_start_drag? : (() -> Unit)?, window_minimize? : (() -> Unit)?, window_toggle_maximize? : (() -> Unit)?, window_close? : (() -> Unit)?, window_resize? : ((Double, Double) -> Unit)?, window_configure? : ((String) -> Unit)?, ecosystem_dispatcher? : ((String, String, String) -> String)?, monotonic_nanos? : () -> Int64) -> Self
+
+pub(all) struct CapsPreludes {
+  clipboard : Bytes?
+  webcrypto : Bytes?
+  webaudio : Bytes?
+}
+pub fn CapsPreludes::none() -> Self
+
+pub struct EcosystemCapRegistry {
+  // private fields
+}
+pub fn EcosystemCapRegistry::dispatch(Self, String, String, String) -> String
+pub fn EcosystemCapRegistry::has_service(Self, String) -> Bool
+pub fn EcosystemCapRegistry::new() -> Self
+pub fn EcosystemCapRegistry::register(Self, String, (String, String) -> String) -> Unit
+pub fn EcosystemCapRegistry::service_names(Self) -> Array[String]
+pub fn EcosystemCapRegistry::unregister(Self, String) -> Bool
+
+// Type aliases
+pub using @Fs {type FsDiskOps}
+
+pub using @Fs {type SessionFsHost}
+
+// Traits
