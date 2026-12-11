@@ -140,10 +140,22 @@ pub fn window_extension(
               }
               "title" => Ok(@HostSession.HostRet::Str(title_box.val))
               "info" => {
-                let (vw, vh) = (ext_ctx.viewport_size)()
+                // Live window size from the session's device hub; the
+                // boot-time viewport_size only when there is no hub.
+                let (vw, vh, scale) = match ext_ctx.device {
+                  Some(hub) => {
+                    let d = hub.state().dimensions
+                    (d.width, d.height, d.scale)
+                  }
+                  None => {
+                    let (w, h) = (ext_ctx.viewport_size)()
+                    (w, h, ext_ctx.scale)
+                  }
+                }
                 let out = Json::object({
                   "width": Json::number(vw),
                   "height": Json::number(vh),
+                  "scale": Json::number(scale),
                   "minWidth": Json::number(0.0),
                   "minHeight": Json::number(0.0),
                   "fullScreen": Json::boolean(false),

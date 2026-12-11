@@ -69,3 +69,38 @@ test "sys / locale / device caps read the platform bundle's sys_info" {
   assert_true(mock.prop_of(out, "text") is Some(Text("test-os:64")))
   s.close()
 }
+
+///|
+test "window.info reads live dimensions from the session's device hub" {
+  let mock = @HostTesting.MockNativeHost::new(
+    viewport_w=320.0,
+    viewport_h=200.0,
+  )
+  let s = match
+    @guest_session.GuestSession::mount(
+      mock.host_ops(),
+      Source(code="", source_url="test://win.js", typescript=false),
+      config=@guest_session.GuestConfig::new(
+        app_id="win",
+        // Stale boot-time size: must not win over the hub.
+        viewport_size=fn() { (1.0, 1.0) },
+        extensions=[window_extension(CapsExtensionsConfig::default())],
+        realm_floor=None,
+      ),
+    ) {
+    Ok(s) => s
+    Err(e) => fail(e.to_string())
+  }
+  let info = "(function(){ const w = JSON.parse(__host.window.info()); return w.width + 'x' + w.height + '@' + w.scale; })()"
+  assert_eq(caps_eval(s, info), "320x200@1")
+  s
+  .device_hub()
+  .unwrap()
+  .apply(Dimensions({ width: 800.0, height: 600.0, scale: 2.0, }))
+  assert_eq(caps_eval(s, info), "800x600@2")
+  s.close()
+  // Without a hub, the boot-time viewport_size / scale are the fallback.
+  let g = caps_boot([window_extension(CapsExtensionsConfig::default())])
+  assert_eq(caps_eval(g, info), "0x0@1")
+  g.close()
+}

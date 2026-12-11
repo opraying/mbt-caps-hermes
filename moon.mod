@@ -3,7 +3,7 @@
 
 name = "opraying/caps-hermes"
 
-version = "0.1.0"
+version = "0.1.1"
 
 repository = "https://github.com/opraying/mbt-caps-hermes"
 
@@ -23,6 +23,6 @@ import {
   "opraying/caps@0.1.0",
   "opraying/hermes@0.2.1",
   "opraying/host-value@0.1.0",
-  "opraying/ui-hermes@0.1.1",
-  "opraying/ui-host@0.1.12",
+  "opraying/ui-hermes@0.1.2",
+  "opraying/ui-host@0.1.18",
 }
