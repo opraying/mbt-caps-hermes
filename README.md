@@ -9,6 +9,11 @@ capabilities to JavaScript guests running on
 ...). Pass them to `GuestConfig::new(extensions=...)`. Most services are
 lazy: a guest pays for one only when it first touches it.
 
+Push events reach the guest as `globalThis.__hostEvent(channel, payloadJson)`
+(`tray`, `hotkeys`, `filePanel`, and `deep_link` with `{"url": ...}` for every
+URL opened through the bundle's `DeepLinkHost`); they are buffered until the
+guest installs `__hostEvent`. `__host.appLinks.appUrl()` returns the latest URL.
+
 `CapsExtensionsConfig` carries the `CapBundle` (the platform drivers, e.g.
 from `opraying/caps-native`) and host callbacks such as window control.
 

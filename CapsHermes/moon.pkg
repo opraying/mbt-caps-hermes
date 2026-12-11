@@ -1,5 +1,6 @@
 // Hermes engine extensions serving opraying/caps capabilities to guests.
 import {
+  "opraying/caps/AppLinks" @caps_app_links,
   "opraying/caps/Audio" @caps_audio,
   "opraying/caps/Clipboard" @caps_clipboard,
   "opraying/caps/Crypto" @caps_crypto,

@@ -2,6 +2,7 @@
 package "opraying/caps-hermes/CapsHermes"
 
 import {
+  "opraying/caps/AppLinks",
   "opraying/caps/CapBundle",
   "opraying/caps/Crypto",
   "opraying/caps/Db",
@@ -15,6 +16,10 @@ import {
 }
 
 // Values
+pub const DEEP_LINK_CHANNEL : String = "deep_link"
+
+pub fn app_links_extension(@AppLinks.DeepLinkHost) -> @HermesExtension.EngineExtension
+
 pub fn audio_extension(audio_driver? : &@WebAudio.AudioOutputDriver?, audio_codec? : &@WebAudio.AudioCodecDriver?, audio_input? : &@WebAudio.AudioInputDriver?, permission_driver? : &@Permissions.PermissionDriver?, prelude? : Bytes?) -> @HermesExtension.EngineExtension
 
 pub fn build_caps_extensions(config? : CapsExtensionsConfig, extra? : Array[@HermesExtension.EngineExtension]) -> Array[@HermesExtension.EngineExtension]

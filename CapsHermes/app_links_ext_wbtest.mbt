@@ -1,0 +1,75 @@
+///|
+let deep_link_bus_js : String =
+  #|globalThis.__links = [];
+  #|globalThis.__hostEvent = (ch, pl) => {
+  #|  if (ch === "deep_link") globalThis.__links.push(JSON.parse(pl).url);
+  #|};
+  #|""
+
+///|
+test "appLinks: URLs opened before the guest subscribes are delivered after it subscribes" {
+  let links = @caps_app_links.DeepLinkHost::new()
+  // Before boot: held by DeepLinkHost's startup buffer.
+  links.push_url("app://early")
+  let g = caps_boot([app_links_extension(links)])
+  assert_eq(links.unheard_count(), 0)
+  // After boot, still no __hostEvent: the router buffers it.
+  links.push_url("app://before-subscribe")
+  caps_step(g, 0.0)
+  ignore(caps_eval(g, deep_link_bus_js))
+  assert_eq(caps_eval(g, "globalThis.__links.join('|')"), "")
+  caps_step(g, 16.0)
+  assert_eq(
+    caps_eval(g, "globalThis.__links.join('|')"),
+    "app://early|app://before-subscribe",
+  )
+  links.push_url("app://live?x=1")
+  caps_step(g, 32.0)
+  assert_eq(
+    caps_eval(g, "globalThis.__links.join('|')"),
+    "app://early|app://before-subscribe|app://live?x=1",
+  )
+  g.close()
+  // Destroy removed the listener: new URLs go back to the startup buffer.
+  links.push_url("app://after-close")
+  assert_eq(links.unheard_count(), 1)
+}
+
+///|
+test "appLinks: appUrl is the launch URL, then the latest one; null without one" {
+  let none = caps_boot([
+    app_links_extension(@caps_app_links.DeepLinkHost::new()),
+  ])
+  assert_eq(caps_eval(none, "String(__host.appLinks.appUrl())"), "null")
+  none.close()
+  let links = @caps_app_links.DeepLinkHost::new(
+    initial_url=Some("app://launch"),
+  )
+  let g = caps_boot([app_links_extension(links)])
+  assert_eq(caps_eval(g, "__host.appLinks.appUrl()"), "app://launch")
+  links.push_url("app://next")
+  assert_eq(caps_eval(g, "__host.appLinks.appUrl()"), "app://next")
+  g.close()
+}
+
+///|
+test "appLinks: pollEvents pulls the backlog; reload re-attaches for the new guest" {
+  let links = @caps_app_links.DeepLinkHost::new()
+  let exts = [app_links_extension(links)]
+  let g = caps_boot(exts)
+  links.push_url("app://a")
+  links.push_url("app://b")
+  assert_eq(
+    caps_eval(g, "__host.appLinks.pollEvents()"),
+    "[{\"url\":\"app://a\"},{\"url\":\"app://b\"}]",
+  )
+  assert_eq(caps_eval(g, "__host.appLinks.pollEvents()"), "[]")
+  caps_reload(g, exts, deep_link_bus_js)
+  // Between reload and the next frame the listener is detached.
+  links.push_url("app://during-reload")
+  assert_eq(links.unheard_count(), 1)
+  caps_step(g, 0.0)
+  assert_eq(links.unheard_count(), 0)
+  assert_eq(caps_eval(g, "globalThis.__links.join('|')"), "app://during-reload")
+  g.close()
+}

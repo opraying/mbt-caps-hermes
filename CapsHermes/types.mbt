@@ -163,6 +163,7 @@ pub fn CapsExtensionsBundle::new(
     ),
     ecosystem_caps_extension(config),
     sys_extension(config),
+    app_links_extension(config.bundle.app_links),
   ]
   { extensions, dnd_box, }
 }
