@@ -837,20 +837,21 @@ fn install_io_cap(
 pub fn file_panel_extension(
   config : CapsExtensionsConfig,
 ) -> @extension.EngineExtension {
+  let router : Ref[@extension.HostEventRouter?] = { val: None, }
   @extension.EngineExtension::new(
     "files",
-    install=fn(session, _ctx) { install_files_cap(session, config) },
-    on_step_frame=fn(rt) {
-      match config.bundle.transport {
-        Some(t) =>
+    install=fn(session, ctx) {
+      router.val = Some(ctx.host_events)
+      install_files_cap(session, config)
+    },
+    on_begin_frame=fn() {
+      match (config.bundle.transport, router.val) {
+        (Some(t), Some(r)) =>
           match t.file_panel_poll_done() {
-            Some(status) if status != "" => {
-              @extension.dispatch_host_event(rt, "filePanel", status)
-              false
-            }
-            _ => false
+            Some(status) if status != "" => r.emit("filePanel", status)
+            _ => ()
           }
-        None => false
+        _ => ()
       }
     },
   )

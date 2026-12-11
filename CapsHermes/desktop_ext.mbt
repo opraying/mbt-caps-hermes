@@ -313,14 +313,55 @@ pub fn window_extension(
 }
 
 ///|
+/// Concatenate JSON array payloads (`"[...]"`) into one JSON array.
+fn concat_json_arrays(parts : Array[String]) -> String {
+  let items : Array[Json] = []
+  for p in parts {
+    let parsed : Json? = Some(@json.parse(p)) catch { _ => None }
+    if parsed is Some(Array(a)) {
+      items.append(a)
+    }
+  }
+  Json::array(items).stringify()
+}
+
+///|
+/// One event stream served both ways: `on_begin_frame` pushes the source's
+/// pending events (a JSON array) on the session's host-event router, which
+/// delivers them to `__hostEvent(channel, ...)` before timers and rAF or
+/// buffers them while the guest has no listener; the `pollEvents` op returns
+/// whatever has not been pushed yet (router backlog, then the source). A guest
+/// uses one style or the other; together they never split or duplicate.
+fn pull_events(
+  router : Ref[@extension.HostEventRouter?],
+  channel : String,
+  source_json : String,
+) -> String {
+  match router.val {
+    Some(r) => {
+      let backlog = r.take_channel(channel)
+      if backlog.is_empty() {
+        source_json
+      } else {
+        backlog.push(source_json)
+        concat_json_arrays(backlog)
+      }
+    }
+    None => source_json
+  }
+}
+
+///|
 pub fn tray_extension(
   tray_driver~ : &@caps_tray.TrayDriver? = None,
 ) -> @extension.EngineExtension {
   let tray_box : Ref[@caps_tray.TrayHost?] = { val: None, }
+  let router : Ref[@extension.HostEventRouter?] = { val: None, }
   let destroy_all = fn() { if tray_box.val is Some(th) { th.destroy_all() } }
   @extension.EngineExtension::new(
     "tray",
-    install=fn(session, _ctx) {
+    install=fn(session, ctx) {
+      router.val = Some(ctx.host_events)
       session.install_lazy_cap("tray", fn() {
         let tray_host = ensure_tray_host(tray_box, tray_driver)
         let svc = @HostSession.CapService::system(
@@ -419,7 +460,11 @@ pub fn tray_extension(
                 Ok(@HostSession.HostRet::Bool(true))
               }
               "pollEvents" =>
-                Ok(@HostSession.HostRet::Str(tray_host.poll_events_json()))
+                Ok(
+                  @HostSession.HostRet::Str(
+                    pull_events(router, "tray", tray_host.poll_events_json()),
+                  ),
+                )
               _ => Err("unknown tray op: \{op}")
             }
           },
@@ -430,14 +475,11 @@ pub fn tray_extension(
       }
       Ok(())
     },
-    on_step_frame=fn(rt) {
-      match tray_box.val {
-        Some(th) if th.has_pending_events() => {
-          let json = th.poll_events_json()
-          @extension.dispatch_host_event(rt, "tray", json)
-          th.has_pending_events()
-        }
-        _ => false
+    on_begin_frame=fn() {
+      match (tray_box.val, router.val) {
+        (Some(th), Some(r)) if th.has_pending_events() =>
+          r.emit("tray", th.poll_events_json())
+        _ => ()
       }
     },
     has_pending_io=fn() {
@@ -456,6 +498,7 @@ pub fn hotkeys_extension(
   hotkey_driver~ : &@caps_hotkeys.HotkeyDriver? = None,
 ) -> @extension.EngineExtension {
   let hotkey_box : Ref[@caps_hotkeys.HotkeyHost?] = { val: None, }
+  let router : Ref[@extension.HostEventRouter?] = { val: None, }
   let unregister_all = fn() {
     if hotkey_box.val is Some(hk) {
       hk.unregister_all()
@@ -463,7 +506,8 @@ pub fn hotkeys_extension(
   }
   @extension.EngineExtension::new(
     "hotkeys",
-    install=fn(session, _ctx) {
+    install=fn(session, ctx) {
+      router.val = Some(ctx.host_events)
       session.install_lazy_cap("hotkeys", fn() {
         let hotkey_host = ensure_hotkey_host(hotkey_box, hotkey_driver)
         let svc = @HostSession.CapService::system(
@@ -530,7 +574,15 @@ pub fn hotkeys_extension(
               }
               "list" => Ok(@HostSession.HostRet::Str(hotkey_host.list_json()))
               "pollEvents" =>
-                Ok(@HostSession.HostRet::Str(hotkey_host.poll_events_json()))
+                Ok(
+                  @HostSession.HostRet::Str(
+                    pull_events(
+                      router,
+                      "hotkeys",
+                      hotkey_host.poll_events_json(),
+                    ),
+                  ),
+                )
               _ => Err("unknown hotkeys op: \{op}")
             }
           },
@@ -541,14 +593,11 @@ pub fn hotkeys_extension(
       }
       Ok(())
     },
-    on_step_frame=fn(rt) {
-      match hotkey_box.val {
-        Some(hk) if hk.has_pending_events() => {
-          let json = hk.poll_events_json()
-          @extension.dispatch_host_event(rt, "hotkeys", json)
-          hk.has_pending_events()
-        }
-        _ => false
+    on_begin_frame=fn() {
+      match (hotkey_box.val, router.val) {
+        (Some(hk), Some(r)) if hk.has_pending_events() =>
+          r.emit("hotkeys", hk.poll_events_json())
+        _ => ()
       }
     },
     has_pending_io=fn() {

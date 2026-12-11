@@ -375,3 +375,89 @@ test "CapsExtensionsConfig::default(bundle~) mounts NativeCapBundle drivers into
   assert_eq((bundle.core.kv_get)("k1"), Some("v1"))
   g.close()
 }
+
+///|
+fn tray_caps() -> (
+  @caps_tray.MemoryTrayDriver,
+  @guest_session.GuestSession[Int32],
+) raise Error {
+  let td = @caps_tray.MemoryTrayDriver::new()
+  let g = caps_boot(
+    build_caps_extensions(
+      config=CapsExtensionsConfig::default(bundle={
+        ..@caps_bundle.NativeCapBundle::default(),
+        tray: td,
+      }),
+    ),
+  )
+  ignore(
+    caps_eval(
+      g,
+      "__host.tray.create('t1', 'T', '', '');" +
+      "__host.tray.setMenu('t1', JSON.stringify([{id:'m1',label:'M'},{id:'m2',label:'N'}])); ''",
+    ),
+  )
+  (td, g)
+}
+
+///|
+test "tray: a pull-only guest still gets events the push path saw without a listener" {
+  let (td, g) = tray_caps()
+  assert_true(td.simulate_item_click("t1", "m1"))
+  caps_step(g, 0.0)
+  caps_step(g, 16.0)
+  assert_true(td.simulate_item_click("t1", "m2"))
+  let n = caps_eval(
+    g, "globalThis.__p = __host.tray.pollEvents(); String(JSON.parse(__p).length)",
+  )
+  assert_eq(n, "2")
+  let pulled = caps_eval(g, "__p")
+  assert_true(pulled.contains("m1") && pulled.contains("m2"))
+  assert_true(pulled.find("m1").unwrap() < pulled.find("m2").unwrap())
+  assert_eq(caps_eval(g, "__host.tray.pollEvents()"), "[]")
+  g.close()
+}
+
+///|
+test "tray: events pushed before the guest subscribes are delivered once, never also pulled" {
+  let (td, g) = tray_caps()
+  assert_true(td.simulate_item_click("t1", "m1"))
+  caps_step(g, 0.0)
+  ignore(
+    caps_eval(
+      g,
+      "globalThis.__busLog = [];" +
+      "globalThis.__hostEvent = (ch, pl) => globalThis.__busLog.push(ch + ':' + pl); ''",
+    ),
+  )
+  caps_step(g, 16.0)
+  assert_true(td.simulate_item_click("t1", "m2"))
+  caps_step(g, 32.0)
+  let log_s = caps_eval(g, "globalThis.__busLog.join('|')")
+  assert_true(log_s.contains("m1") && log_s.contains("m2"))
+  assert_eq(caps_eval(g, "String(globalThis.__busLog.length)"), "2")
+  assert_eq(caps_eval(g, "__host.tray.pollEvents()"), "[]")
+  g.close()
+}
+
+///|
+test "hotkeys: pull after unseen pushes returns the backlog in order" {
+  let hd = @caps_hotkeys.MemoryHotkeyDriver::new()
+  let g = caps_boot(
+    build_caps_extensions(
+      config=CapsExtensionsConfig::default(bundle={
+        ..@caps_bundle.NativeCapBundle::default(),
+        hotkeys: hd,
+      }),
+    ),
+  )
+  ignore(caps_eval(g, "__host.hotkeys.register('hk1', 'cmdorctrl+k'); ''"))
+  assert_true(hd.simulate_trigger("hk1"))
+  caps_step(g, 0.0)
+  assert_true(hd.simulate_trigger("hk1"))
+  let pulled = caps_eval(
+    g, "String(JSON.parse(__host.hotkeys.pollEvents()).length)",
+  )
+  assert_eq(pulled, "2")
+  g.close()
+}
