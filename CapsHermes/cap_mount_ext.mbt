@@ -4,7 +4,8 @@
 ///|
 /// Hermes engine extension serving `mount` as `__host.<ns>`.
 ///
-/// - The host is created on the first read of `__host.<ns>` (lazy cap); ops
+/// - The host is created on the first read of `__host.<ns>` (lazy cap), or at
+///   install for an `eager` mount; ops
 ///   are the table's ops, arguments checked against their descriptors.
 ///   Structured arguments (`Record` / `List` / `Tagged`) travel as JSON
 ///   text: a small setup script stringifies objects the guest passes. An
@@ -65,6 +66,9 @@ pub fn[H] extension_of(
     ns,
     install=fn(session, ctx) {
       router.val = Some(ctx.host_events)
+      if mount.eager {
+        ignore(cap.host())
+      }
       session.install_lazy_cap(
         ns,
         fn() {

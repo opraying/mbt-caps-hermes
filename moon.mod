@@ -3,7 +3,7 @@
 
 name = "opraying/caps-hermes"
 
-version = "0.2.0"
+version = "0.3.0"
 
 repository = "https://github.com/opraying/mbt-caps-hermes"
 
@@ -20,7 +20,7 @@ supported_targets = "native"
 description = "Hermes engine extensions for opraying/caps: fs, db, crypto, intl, audio, clipboard, window, tray, hotkeys, app links, dialogs, notifications, drag and drop, storage, net and system info as __host.* services, with optional host-supplied Web API preludes."
 
 import {
-  "opraying/caps@0.2.0",
+  "opraying/caps@0.3.0",
   "opraying/hermes@0.2.1",
   "opraying/host-value@0.2.0",
   "opraying/ui-hermes@0.1.4",

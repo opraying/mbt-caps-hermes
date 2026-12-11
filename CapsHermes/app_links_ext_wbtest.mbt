@@ -2,7 +2,7 @@
 let deep_link_bus_js : String =
   #|globalThis.__links = [];
   #|globalThis.__hostEvent = (ch, pl) => {
-  #|  if (ch === "deep_link") globalThis.__links.push(JSON.parse(pl).url);
+  #|  if (ch === "deep_link") for (const e of [].concat(JSON.parse(pl))) globalThis.__links.push(e.url);
   #|};
   #|""
 
@@ -33,6 +33,28 @@ test "appLinks: URLs opened before the guest subscribes are delivered after it s
   // Destroy removed the listener: new URLs go back to the startup buffer.
   links.push_url("app://after-close")
   assert_eq(links.unheard_count(), 1)
+}
+
+///|
+test "appLinks: onDeepLinkEvent gets the launch URL, then live ones, one call per URL" {
+  let links = @caps_app_links.DeepLinkHost::new(
+    initial_url=Some("app://launch"),
+  )
+  let g = caps_boot([app_links_extension(links)])
+  links.push_url("app://a")
+  links.push_url("app://b")
+  ignore(
+    caps_eval(
+      g, "globalThis.__got = []; globalThis.__off = __host.appLinks.onDeepLinkEvent((e) => __got.push(e.url)); ''",
+    ),
+  )
+  caps_step(g, 0.0)
+  assert_eq(caps_eval(g, "__got.join('|')"), "app://launch|app://a|app://b")
+  ignore(caps_eval(g, "__off(); ''"))
+  links.push_url("app://c")
+  caps_step(g, 16.0)
+  assert_eq(caps_eval(g, "__got.join('|')"), "app://launch|app://a|app://b")
+  g.close()
 }
 
 ///|

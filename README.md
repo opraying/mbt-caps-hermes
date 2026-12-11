@@ -12,13 +12,17 @@ lazy: a guest pays for one only when it first touches it.
 Push events reach the guest as `globalThis.__hostEvent(channel, payloadJson)`
 (`tray`, `hotkeys`, `filePanel`, and `deep_link` with `{"url": ...}` for every
 URL opened through the bundle's `DeepLinkHost`); they are buffered until the
-guest installs `__hostEvent`. `__host.appLinks.appUrl()` returns the latest URL.
+guest installs `__hostEvent`. Channels of `extension_of` mounts (`tray`,
+`hotkeys`, `deep_link`) carry a JSON array of payloads per call; their
+`__host.<ns>.on<Channel>Event(cb)` helpers call `cb` once per payload
+(`__host.appLinks.onDeepLinkEvent`). `__host.appLinks.appUrl()` returns the
+latest URL.
 
 `extension_of(mount)` mounts any `opraying/caps` `CapMount` (a declarative
 `CapTable` plus host lifecycle) as `__host.<ns>`: checked arguments, lazy host,
 per-frame events on the host-event router, `__host.<ns>.on<Channel>Event(cb)`
-helpers and the mount's reload policy. `__host.tray` and `__host.hotkeys` are
-built this way; `CapTable::to_dts()` gives their TypeScript declarations.
+helpers and the mount's reload policy. `__host.tray`, `__host.hotkeys` and
+`__host.appLinks` are built this way; `CapTable::to_dts()` gives their TypeScript declarations.
 
 `CapsExtensionsConfig` carries the `CapBundle` (the platform drivers, e.g.
 from `opraying/caps-native`) and host callbacks such as window control.

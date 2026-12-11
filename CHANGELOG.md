@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0
+
+- `app_links_extension(DeepLinkHost)` is `extension_of` over the caps
+  `app_links_cap_mount` (hand-written glue and the `DEEP_LINK_CHANNEL` const
+  removed; the channel const lives in `opraying/caps/AppLinks`). New
+  `__host.appLinks.onDeepLinkEvent(cb)` helper (one call per URL, returns the
+  unsubscribe function). The `deep_link` `__hostEvent` payload is now a JSON
+  array of `{"url": ...}` like every `extension_of` channel (it was one
+  object per call). Unchanged: `appUrl()` / hidden `pollEvents()`, the launch
+  URL and URLs opened before the guest listens reach its first listener, a
+  reload keeps the URLs opened meanwhile, destroy detaches from the
+  `DeepLinkHost`.
+- `extension_of` creates the host at install for an `eager` `CapMount`.
+- `__host.hotkeys`: hotkey ids are namespaced per session at the driver
+  (`s<n>:<id>`, caps 0.3.0), so `unregisterAll` and a reload remove only the
+  session's own hotkeys; guests and events keep their ids.
+- Requires `opraying/caps@0.3.0`.
+
 ## 0.2.0
 
 - `extension_of(CapMount[H]) -> EngineExtension`: generic Hermes mounting of an

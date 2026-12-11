@@ -181,7 +181,7 @@ test "GuestSession exposes multi-window, __host.tray, __host.hotkeys, and cleans
   assert_eq(hd.registered_count(), 1)
 
   assert_true(td.simulate_item_click(tray_native_id(td, "t1"), "cb"))
-  assert_true(hd.simulate_trigger("hk1"))
+  assert_true(hd.simulate_trigger(hotkey_native_id(hd, "hk1")))
   let js2 =
     #|(() => {
     #|  const te = JSON.parse(__host.tray.pollEvents());

@@ -77,6 +77,32 @@ test "extension_of: two sessions share a driver without id collisions" {
 }
 
 ///|
+test "hotkeys_extension: two sessions share a driver; unregisterAll and reload stay per session" {
+  let hd = @caps_hotkeys.MemoryHotkeyDriver::new()
+  let a = caps_boot([hotkeys_extension(hotkey_driver=Some(hd))])
+  let b = caps_boot([hotkeys_extension(hotkey_driver=Some(hd))])
+  assert_eq(caps_eval(a, "__host.hotkeys.register('main', 'Ctrl+1')"), "Ctrl+1")
+  assert_eq(caps_eval(b, "__host.hotkeys.register('main', 'Ctrl+2')"), "Ctrl+2")
+  assert_eq(caps_eval(b, "__host.hotkeys.register('b2', 'Ctrl+3')"), "Ctrl+3")
+  assert_eq(hd.registered_count(), 3)
+  assert_eq(caps_eval(b, "String(__host.hotkeys.unregisterAll())"), "true")
+  assert_eq(hd.registered_count(), 1)
+  assert_true(hd.simulate_trigger(hotkey_native_id(hd, "main")))
+  assert_eq(caps_eval(b, "__host.hotkeys.pollEvents()"), "[]")
+  assert_eq(
+    caps_eval(a, "__host.hotkeys.pollEvents()"),
+    "[{\"id\":\"main\",\"accelerator\":\"Ctrl+1\"}]",
+  )
+  ignore(caps_eval(b, "__host.hotkeys.register('main', 'Ctrl+2'); ''"))
+  caps_reload(b, [], "1;")
+  assert_eq(hd.registered_count(), 1)
+  caps_reload(a, [], "1;")
+  assert_eq(hd.registered_count(), 0)
+  a.close()
+  b.close()
+}
+
+///|
 test "extension_of: buffer bounds undelivered stream events" {
   let td = @caps_tray.MemoryTrayDriver::new()
   let table = @caps_tray.tray_cap_table()

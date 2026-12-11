@@ -281,11 +281,24 @@ pub fn tray_extension(
 
 ///|
 /// `__host.hotkeys`: the `opraying/caps` hotkeys CapTable mounted with
-/// `extension_of` (reload unregisters every hotkey).
+/// `extension_of` (hotkey ids are namespaced per session; reload unregisters
+/// the session's hotkeys).
 pub fn hotkeys_extension(
   hotkey_driver~ : &@caps_hotkeys.HotkeyDriver? = None,
 ) -> @extension.EngineExtension {
   extension_of(@caps_hotkeys.hotkeys_cap_mount(driver=hotkey_driver))
+}
+
+///|
+/// `__host.appLinks`: the `opraying/caps` appLinks CapTable over `app_links`
+/// mounted with `extension_of`. The mount is eager, so URLs opened at launch
+/// or before the guest listens reach its first `deep_link` listener
+/// (`__host.appLinks.onDeepLinkEvent(cb)` or `__hostEvent`); a reload keeps the
+/// URLs opened meanwhile; destroy detaches from `app_links`.
+pub fn app_links_extension(
+  app_links : @caps_app_links.DeepLinkHost,
+) -> @extension.EngineExtension {
+  extension_of(@caps_app_links.app_links_cap_mount(app_links))
 }
 
 ///|

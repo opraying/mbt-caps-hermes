@@ -301,7 +301,7 @@ test "Phase 2b: tray and hotkeys events reach the unified __hostEvent bus on Gue
     ),
   )
   assert_true(td.simulate_item_click(tray_native_id(td, "t1"), "m1"))
-  assert_true(hd.simulate_trigger("hk1"))
+  assert_true(hd.simulate_trigger(hotkey_native_id(hd, "hk1")))
   caps_step(g, 16.0)
   let log_s = caps_eval(g, "globalThis.__busLog.join('|')")
   assert_true(log_s.contains("tray:"))
@@ -389,6 +389,21 @@ fn tray_native_id(td : @caps_tray.MemoryTrayDriver, id : String) -> String {
 }
 
 ///|
+/// Driver-level id of the guest's hotkey `id`: `__host.hotkeys` namespaces
+/// hotkey ids per session (`s<n>:<id>`).
+fn hotkey_native_id(
+  hd : @caps_hotkeys.MemoryHotkeyDriver,
+  id : String,
+) -> String {
+  for native in hd.ids() {
+    if native.has_suffix(":" + id) {
+      return native
+    }
+  }
+  id
+}
+
+///|
 fn tray_caps() -> (
   @caps_tray.MemoryTrayDriver,
   @guest_session.GuestSession[Int32],
@@ -464,9 +479,9 @@ test "hotkeys: pull after unseen pushes returns the backlog in order" {
     ),
   )
   ignore(caps_eval(g, "__host.hotkeys.register('hk1', 'cmdorctrl+k'); ''"))
-  assert_true(hd.simulate_trigger("hk1"))
+  assert_true(hd.simulate_trigger(hotkey_native_id(hd, "hk1")))
   caps_step(g, 0.0)
-  assert_true(hd.simulate_trigger("hk1"))
+  assert_true(hd.simulate_trigger(hotkey_native_id(hd, "hk1")))
   let pulled = caps_eval(
     g, "String(JSON.parse(__host.hotkeys.pollEvents()).length)",
   )
