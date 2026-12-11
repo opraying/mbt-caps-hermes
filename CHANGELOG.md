@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- `CapTable` moved from `opraying/host-value` to `opraying/caps` (caps 0.4.0):
+  the `@cap_table` imports now resolve to `opraying/caps/CapTable`, and the
+  direct `opraying/host-value` dependency is dropped (HostValue types arrive
+  via `opraying/hermes` `HostSession` and `opraying/caps`).
+- Requires `opraying/caps@0.4.0`.
+
 ## 0.3.0
 
 - `app_links_extension(DeepLinkHost)` is `extension_of` over the caps
