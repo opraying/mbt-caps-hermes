@@ -127,3 +127,64 @@ test "extension_of: buffer bounds undelivered stream events" {
   assert_eq(pulled, "b,c")
   g.close()
 }
+
+///|
+/// Read the string global `name` of `s`'s current runtime, without parsing JS.
+fn global_str(
+  s : @guest_session.GuestSession[Int32],
+  name : String,
+) -> String raise Error {
+  let g = s.vm.runtime().global()
+  defer release_val_quiet(g)
+  let v = g.get(name)
+  defer release_val_quiet(v)
+  v.to_string_strict()
+}
+
+///|
+test "lean: tray helpers, object setMenu and onTrayEvent from a bytecode guest" {
+  let td = @caps_tray.MemoryTrayDriver::new()
+  let mock = @HostTesting.MockNativeHost::new()
+  let kernel = @UiHost.UiHostSession::new(mock.host_ops())
+  let g = match
+    @guest_session.GuestSession::boot(
+      kernel,
+      BytecodeView(lean_tray_guest_hbc[:], source_url="test://lean_tray.js"),
+      config=@guest_session.GuestConfig::new(
+        app_id="caps-lean",
+        extensions=[tray_extension(tray_driver=Some(td))],
+        realm_floor=None,
+      ),
+    ) {
+    Ok(s) => s
+    Err(e) => fail("boot failed: \{e}")
+  }
+  if @env.get_env_var("HERMES_LEAN") == Some("1") {
+    // HERMES_LEAN=1 (ci.sh) links the lean kit: source never parses.
+    let parsed = try {
+      g.vm.runtime().eval("1").release()
+      true
+    } catch {
+      _ => false
+    }
+    assert_false(parsed)
+  }
+  // The helpers object stays off the enumerable globals.
+  assert_eq(global_str(g, "__leanSetup"), "true,true,function,-1")
+  let native = tray_native_id(td, "t1")
+  assert_true(td.simulate_item_click(native, "cb"))
+  assert_true(td.simulate_item_click(native, "x"))
+  caps_step(g, 0.0)
+  assert_eq(global_str(g, "__leanSeen"), "t1/click/cb;t1/click/x;")
+  assert_eq(global_str(g, "__leanRaw"), "tray;")
+  let globals = g.vm.runtime().global()
+  let off = globals.get("__leanOff")
+  off.call_void()
+  release_val_quiet(off)
+  release_val_quiet(globals)
+  assert_true(td.simulate_item_click(native, "cb"))
+  caps_step(g, 16.0)
+  assert_eq(global_str(g, "__leanSeen"), "t1/click/cb;t1/click/x;")
+  assert_eq(global_str(g, "__leanRaw"), "tray;tray;")
+  g.close()
+}

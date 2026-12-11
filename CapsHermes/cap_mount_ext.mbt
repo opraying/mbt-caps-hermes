@@ -8,7 +8,8 @@
 ///   install for an `eager` mount; ops
 ///   are the table's ops, arguments checked against their descriptors.
 ///   Structured arguments (`Record` / `List` / `Tagged`) travel as JSON
-///   text: a small setup script stringifies objects the guest passes. An
+///   text: the bytecode helpers (`js/cap_helpers.js`) stringify objects the
+///   guest passes. An
 ///   `Err` becomes a JS exception `"<code>: <message>"`.
 /// - Each frame (`on_begin_frame`) the host is pumped and its events are
 ///   emitted on the session's host-event router as one JSON-array batch per
@@ -30,6 +31,7 @@ pub fn[H] extension_of(
   let table = mount.table
   let ns = table.ns
   let cap = mount.instance()
+  let helper_spec = cap_helper_spec(table)
   let router : Ref[@extension.HostEventRouter?] = { val: None, }
   // Undelivered events of reload-surviving channels, re-emitted next frame.
   let stash : Array[@cap_mount.CapEvent] = []
@@ -90,7 +92,11 @@ pub fn[H] extension_of(
           })
           (svc, None)
         },
-        setup_js=cap_setup_js(table),
+        setup_fn?=helper_spec.map(fn(spec) {
+          fn(rt : @HermesRuntime.Runtime) raise {
+            install_cap_helpers(rt, ns, spec)
+          }
+        }),
       ) catch {
         e => return Err("install \{ns} cap failed: \{e}")
       }
@@ -185,73 +191,56 @@ fn emit_channel(
 }
 
 ///|
-/// Setup script run when `__host.<ns>` materializes: JSON-stringify object
-/// arguments of structured parameters and add the `on<Channel>Event`
-/// helpers. Empty when the table needs neither.
-fn[H] cap_setup_js(table : @cap_table.CapTable[H]) -> String {
-  let wraps = StringBuilder()
+/// What `__hostCapHelpers.setup` (`js/cap_helpers.js`) installs on
+/// `__host.<ns>` when it materializes: JSON-stringify object arguments of
+/// structured parameters (`wrap`) and the `on<Channel>Event` helpers (`on`).
+/// `None` when the table needs neither.
+fn[H] cap_helper_spec(table : @cap_table.CapTable[H]) -> String? {
+  let wraps : Array[Json] = []
   for op in table.ops {
-    let idx : Array[String] = []
+    let idx : Array[Json] = []
     for i, a in op.args {
       if a.1.is_structured(types=table.types) {
-        idx.push(i.to_string())
+        idx.push(Json::number(i.to_double()))
       }
     }
     if !idx.is_empty() {
-      wraps.write_string(
-        "  wrap(\{Json::string(op.name).stringify()}, [\{idx.join(", ")}]);\n",
-      )
+      wraps.push(Json::array([Json::string(op.name), Json::array(idx)]))
     }
   }
-  let helpers = StringBuilder()
-  for ev in table.events {
-    helpers.write_string(
-      "  ns[\{Json::string(ev.helper_name()).stringify()}] = (cb) => on(\{Json::string(ev.channel).stringify()}, cb);\n",
+  let helpers : Array[Json] = table.events.map(fn(ev) {
+    Json::array([Json::string(ev.helper_name()), Json::string(ev.channel)])
+  })
+  if wraps.is_empty() && helpers.is_empty() {
+    return None
+  }
+  Some(
+    Json::object({ "wrap": Json::array(wraps), "on": Json::array(helpers) }).stringify(),
+  )
+}
+
+///|
+/// Apply `spec` (`cap_helper_spec`) to `__host.<ns>`: a call into the
+/// bytecode helpers, evaluated once per runtime. No JS source is parsed, so
+/// this works on lean Hermes slices.
+fn install_cap_helpers(
+  rt : @HermesRuntime.Runtime,
+  ns : String,
+  spec : String,
+) -> Unit raise @HermesRuntime.HermesError {
+  let g = rt.global()
+  defer release_val_quiet(g)
+  let helpers = if g.has("__hostCapHelpers") {
+    g.get("__hostCapHelpers")
+  } else {
+    rt.eval_bytecode_view(
+      cap_helpers_hbc[:],
+      source_url="caps-hermes://cap-helpers.js",
+      persistent=true,
     )
   }
-  if wraps.is_empty() && helpers.is_empty() {
-    return ""
-  }
-  let ns_lit = Json::string(table.ns).stringify()
-  (
-    $|(() => {
-    $|  const g = globalThis;
-    $|  const ns = g.__host && g.__host[\{ns_lit}];
-    $|  if (!ns) return;
-    $|  const wrap = (name, idx) => {
-    $|    const f = ns[name];
-    $|    ns[name] = function (...a) {
-    $|      for (const i of idx) {
-    $|        const v = a[i];
-    $|        if (v !== null && typeof v === "object" && !ArrayBuffer.isView(v) && !(v instanceof ArrayBuffer)) a[i] = JSON.stringify(v);
-    $|      }
-    $|      return f.apply(this, a);
-    $|    };
-    $|  };
-    $|  const on = (channel, cb) => {
-    $|    if (typeof cb !== "function") throw new TypeError("listener must be a function");
-    $|    const bus = g.__hostEventSubs || (g.__hostEventSubs = { channels: new Map(), prev: undefined, fn: undefined, busy: false });
-    $|    if (g.__hostEvent !== bus.fn || !bus.fn) {
-    $|      bus.prev = typeof g.__hostEvent === "function" ? g.__hostEvent : undefined;
-    $|      bus.fn = (ch, payload) => {
-    $|        if (bus.busy) return;
-    $|        bus.busy = true;
-    $|        try { if (bus.prev) bus.prev(ch, payload); } finally { bus.busy = false; }
-    $|        const set = bus.channels.get(ch);
-    $|        if (set) for (const f of Array.from(set)) f(payload);
-    $|      };
-    $|      g.__hostEvent = bus.fn;
-    $|    }
-    $|    let set = bus.channels.get(channel);
-    $|    if (!set) bus.channels.set(channel, (set = new Set()));
-    $|    const fn = (payload) => {
-    $|      let items;
-    $|      try { items = JSON.parse(payload); } catch (_) { return; }
-    $|      for (const item of Array.isArray(items) ? items : [items]) cb(item);
-    $|    };
-    $|    set.add(fn);
-    $|    return () => { set.delete(fn); };
-    $|  };
-    $|\{wraps.to_string()}\{helpers.to_string()}})();
-  )
+  defer release_val_quiet(helpers)
+  let setup = helpers.get("setup")
+  defer release_val_quiet(setup)
+  setup.call_void_str_2(ns, spec)
 }

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.1
+
+- `extension_of` no longer generates and evaluates JS source per table when
+  `__host.<ns>` materializes (lean Hermes slices, `HERMES_LEAN=1`, have no
+  JS parser and failed there). The generic glue is one static prelude,
+  `js/cap_helpers.js`, shipped as Hermes bytecode (`cap_helpers_hbc`) and
+  evaluated once per runtime; `extension_of` calls
+  `__hostCapHelpers.setup(ns, specJson)` with the table's structured-argument
+  indexes and `on<Channel>Event` helpers. Guest-visible behavior is unchanged
+  (object arguments stringified, helpers chain onto `__hostEvent`, return the
+  unsubscribe function).
+- `scripts/gen-prelude-hbc.sh` regenerates the bytecode; `--check` and a
+  `lean:` test on the lean kit run in `ci.sh`.
+- Requires `opraying/ui-hermes@0.1.5` (engine prelude as bytecode).
+
 ## 0.4.0
 
 - `CapTable` moved from `opraying/host-value` to `opraying/caps` (caps 0.4.0):

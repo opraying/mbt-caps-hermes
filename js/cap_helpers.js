@@ -1,0 +1,65 @@
+// Generic guest-side glue of CapsHermes `extension_of`, shared by every
+// CapTable. Shipped as Hermes bytecode (lean slices cannot parse JS source):
+// `scripts/gen-prelude-hbc.sh` regenerates CapsHermes/cap_helpers_hbc.mbt.
+//
+// Evaluated once per runtime; the completion value (also kept as the
+// non-enumerable `globalThis.__hostCapHelpers`) is the helper object. When
+// `__host.<ns>` materializes, the host calls
+// `__hostCapHelpers.setup(ns, specJson)` with
+// `{"wrap": [[op, [argIndex, ...]], ...], "on": [[helperName, channel], ...]}`:
+// - wrap: object arguments of structured parameters travel as JSON text;
+// - on: `__host.<ns>[helperName](cb)` calls `cb` once per payload of
+//   `channel` and returns the unsubscribe function. It chains onto
+//   `globalThis.__hostEvent` (keeping a listener already there); a guest
+//   that assigns `__hostEvent` itself afterwards replaces the chain.
+(function () {
+  const g = globalThis;
+  if (g.__hostCapHelpers !== undefined) return g.__hostCapHelpers;
+  function wrap(ns, name, idx) {
+    const f = ns[name];
+    ns[name] = function (...a) {
+      for (const i of idx) {
+        const v = a[i];
+        if (v !== null && typeof v === "object" && !ArrayBuffer.isView(v) && !(v instanceof ArrayBuffer)) a[i] = JSON.stringify(v);
+      }
+      return f.apply(this, a);
+    };
+  }
+  function on(channel, cb) {
+    if (typeof cb !== "function") throw new TypeError("listener must be a function");
+    const bus = g.__hostEventSubs || (g.__hostEventSubs = { channels: new Map(), prev: undefined, fn: undefined, busy: false });
+    if (g.__hostEvent !== bus.fn || !bus.fn) {
+      bus.prev = typeof g.__hostEvent === "function" ? g.__hostEvent : undefined;
+      bus.fn = (ch, payload) => {
+        if (bus.busy) return;
+        bus.busy = true;
+        try { if (bus.prev) bus.prev(ch, payload); } finally { bus.busy = false; }
+        const set = bus.channels.get(ch);
+        if (set) for (const f of Array.from(set)) f(payload);
+      };
+      g.__hostEvent = bus.fn;
+    }
+    let set = bus.channels.get(channel);
+    if (!set) bus.channels.set(channel, (set = new Set()));
+    const fn = (payload) => {
+      let items;
+      try { items = JSON.parse(payload); } catch (_) { return; }
+      for (const item of Array.isArray(items) ? items : [items]) cb(item);
+    };
+    set.add(fn);
+    return () => { set.delete(fn); };
+  }
+  function setup(nsName, specJson) {
+    const ns = g.__host && g.__host[nsName];
+    if (!ns) return;
+    const spec = JSON.parse(specJson);
+    spec.wrap.forEach((w) => wrap(ns, w[0], w[1]));
+    spec.on.forEach((e) => {
+      const channel = e[1];
+      ns[e[0]] = (cb) => on(channel, cb);
+    });
+  }
+  const helpers = Object.freeze({ setup: setup });
+  Object.defineProperty(g, "__hostCapHelpers", { value: helpers, writable: false, enumerable: false, configurable: true });
+  return helpers;
+})();
