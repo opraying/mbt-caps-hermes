@@ -15,6 +15,8 @@ import {
   "opraying/caps/CapPacket" @packet,
   "opraying/ui-hermes/HermesExtension" @extension,
   "opraying/caps/CapBundle" @caps_bundle,
+  "opraying/caps/CapMount" @cap_mount,
+  "opraying/host-value/CapTable" @cap_table,
   "opraying/hermes/HermesRuntime",
   "opraying/hermes/HostSession",
   "moonbitlang/core/encoding/utf8",

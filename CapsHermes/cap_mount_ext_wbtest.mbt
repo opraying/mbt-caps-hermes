@@ -1,0 +1,103 @@
+///|
+fn tray_only(
+  td : @caps_tray.MemoryTrayDriver,
+) -> @guest_session.GuestSession[Int32] raise Error {
+  caps_boot([tray_extension(tray_driver=Some(td))])
+}
+
+///|
+test "extension_of: typed setMenu objects, onTrayEvent per event, unsubscribe" {
+  let td = @caps_tray.MemoryTrayDriver::new()
+  let g = tray_only(td)
+  let js =
+    #|(() => {
+    #|  globalThis.__seen = [];
+    #|  globalThis.__raw = [];
+    #|  globalThis.__hostEvent = (ch, pl) => globalThis.__raw.push(ch);
+    #|  const t = __host.tray;
+    #|  if (!t.create("t1", "App")) return "create";
+    #|  if (!t.setMenu("t1", [{ id: "cb", label: "Auto", type: "checkbox" }, { type: "separator" }, { id: "x", label: "Quit", accelerator: "CmdOrCtrl+Q" }])) return "menu";
+    #|  globalThis.__off = t.onTrayEvent((e) => globalThis.__seen.push(e.trayId + "/" + e.type + "/" + e.itemId + "/" + e.checked));
+    #|  return typeof globalThis.__off;
+    #|})()
+  assert_eq(caps_eval(g, js), "function")
+  let native = tray_native_id(td, "t1")
+  assert_true(td.simulate_item_click(native, "cb"))
+  assert_true(td.simulate_item_click(native, "x"))
+  caps_step(g, 0.0)
+  assert_eq(
+    caps_eval(g, "globalThis.__seen.join('|')"),
+    "t1/click/cb/true|t1/click/x/undefined",
+  )
+  // The listener that was there first still sees the channel.
+  assert_eq(caps_eval(g, "globalThis.__raw.join(',')"), "tray")
+  ignore(caps_eval(g, "globalThis.__off(); ''"))
+  assert_true(td.simulate_item_click(native, "cb"))
+  caps_step(g, 16.0)
+  assert_eq(caps_eval(g, "String(globalThis.__seen.length)"), "2")
+  g.close()
+}
+
+///|
+test "extension_of: bad arguments and op errors throw" {
+  let td = @caps_tray.MemoryTrayDriver::new()
+  let g = tray_only(td)
+  let js =
+    #|(() => {
+    #|  const out = [];
+    #|  const t = __host.tray;
+    #|  for (const f of [
+    #|    () => t.create(),
+    #|    () => t.setTitle("missing", "x"),
+    #|    () => t.setMenu("missing", [{ id: 3 }]),
+    #|    () => t.setStatus("missing", "loud"),
+    #|  ]) {
+    #|    try { f(); out.push("no-throw"); } catch (e) { out.push(String(e.message).split(":")[0]); }
+    #|  }
+    #|  return out.join(",");
+    #|})()
+  assert_eq(caps_eval(g, js), "bad_args,not_found,bad_args,bad_args")
+  g.close()
+}
+
+///|
+test "extension_of: two sessions share a driver without id collisions" {
+  let td = @caps_tray.MemoryTrayDriver::new()
+  let a = tray_only(td)
+  let b = tray_only(td)
+  assert_eq(caps_eval(a, "String(__host.tray.create('main', 'A'))"), "true")
+  assert_eq(caps_eval(b, "String(__host.tray.create('main', 'B'))"), "true")
+  assert_eq(td.active_count(), 2)
+  assert_eq(caps_eval(b, "String(__host.tray.destroyAll())"), "true")
+  assert_eq(td.active_count(), 1)
+  assert_eq(caps_eval(a, "String(__host.tray.setTitle('main', 'A2'))"), "true")
+  a.close()
+  b.close()
+  assert_eq(td.active_count(), 0)
+}
+
+///|
+test "extension_of: buffer bounds undelivered stream events" {
+  let td = @caps_tray.MemoryTrayDriver::new()
+  let table = @caps_tray.tray_cap_table()
+  let small = {
+    ..@caps_tray.tray_cap_mount(driver=Some(td)),
+    table: { ..table, events: table.events.map(fn(e) { { ..e, buffer: 2, } }), },
+  }
+  let g = caps_boot([extension_of(small)])
+  ignore(
+    caps_eval(
+      g, "__host.tray.create('t1', 'T'); __host.tray.setMenu('t1', [{id:'a'},{id:'b'},{id:'c'}]); ''",
+    ),
+  )
+  let native = tray_native_id(td, "t1")
+  for item in ["a", "b", "c"] {
+    assert_true(td.simulate_item_click(native, item))
+    caps_step(g, 0.0)
+  }
+  let pulled = caps_eval(
+    g, "JSON.parse(__host.tray.pollEvents()).map(e => e.itemId).join(',')",
+  )
+  assert_eq(pulled, "b,c")
+  g.close()
+}

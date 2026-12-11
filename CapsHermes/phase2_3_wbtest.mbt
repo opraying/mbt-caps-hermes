@@ -300,7 +300,7 @@ test "Phase 2b: tray and hotkeys events reach the unified __hostEvent bus on Gue
       "__host.hotkeys.register('hk1', 'cmdorctrl+k');",
     ),
   )
-  assert_true(td.simulate_item_click("t1", "m1"))
+  assert_true(td.simulate_item_click(tray_native_id(td, "t1"), "m1"))
   assert_true(hd.simulate_trigger("hk1"))
   caps_step(g, 16.0)
   let log_s = caps_eval(g, "globalThis.__busLog.join('|')")
@@ -377,6 +377,18 @@ test "CapsExtensionsConfig::default(bundle~) mounts NativeCapBundle drivers into
 }
 
 ///|
+/// Driver-level id of the guest's tray `id`: `__host.tray` namespaces tray
+/// ids per session (`s<n>:<id>`).
+fn tray_native_id(td : @caps_tray.MemoryTrayDriver, id : String) -> String {
+  for native in td.tray_ids() {
+    if native.has_suffix(":" + id) {
+      return native
+    }
+  }
+  id
+}
+
+///|
 fn tray_caps() -> (
   @caps_tray.MemoryTrayDriver,
   @guest_session.GuestSession[Int32],
@@ -403,10 +415,10 @@ fn tray_caps() -> (
 ///|
 test "tray: a pull-only guest still gets events the push path saw without a listener" {
   let (td, g) = tray_caps()
-  assert_true(td.simulate_item_click("t1", "m1"))
+  assert_true(td.simulate_item_click(tray_native_id(td, "t1"), "m1"))
   caps_step(g, 0.0)
   caps_step(g, 16.0)
-  assert_true(td.simulate_item_click("t1", "m2"))
+  assert_true(td.simulate_item_click(tray_native_id(td, "t1"), "m2"))
   let n = caps_eval(
     g, "globalThis.__p = __host.tray.pollEvents(); String(JSON.parse(__p).length)",
   )
@@ -421,7 +433,7 @@ test "tray: a pull-only guest still gets events the push path saw without a list
 ///|
 test "tray: events pushed before the guest subscribes are delivered once, never also pulled" {
   let (td, g) = tray_caps()
-  assert_true(td.simulate_item_click("t1", "m1"))
+  assert_true(td.simulate_item_click(tray_native_id(td, "t1"), "m1"))
   caps_step(g, 0.0)
   ignore(
     caps_eval(
@@ -431,7 +443,7 @@ test "tray: events pushed before the guest subscribes are delivered once, never 
     ),
   )
   caps_step(g, 16.0)
-  assert_true(td.simulate_item_click("t1", "m2"))
+  assert_true(td.simulate_item_click(tray_native_id(td, "t1"), "m2"))
   caps_step(g, 32.0)
   let log_s = caps_eval(g, "globalThis.__busLog.join('|')")
   assert_true(log_s.contains("m1") && log_s.contains("m2"))

@@ -4,6 +4,7 @@ package "opraying/caps-hermes/CapsHermes"
 import {
   "opraying/caps/AppLinks",
   "opraying/caps/CapBundle",
+  "opraying/caps/CapMount",
   "opraying/caps/Crypto",
   "opraying/caps/Db",
   "opraying/caps/DesktopIo",
@@ -37,6 +38,8 @@ pub fn disk_kv_storage_extension(String, (String) -> Result[Bytes, String], (Str
 pub fn ecosystem_caps_extension(CapsExtensionsConfig, registry? : EcosystemCapRegistry, on_materialize? : () -> Unit) -> @HermesExtension.EngineExtension
 
 pub fn ecosystem_error_json(String) -> String
+
+pub fn[H] extension_of(@CapMount.CapMount[H]) -> @HermesExtension.EngineExtension
 
 pub fn file_panel_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
 

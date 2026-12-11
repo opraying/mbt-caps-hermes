@@ -180,7 +180,7 @@ test "GuestSession exposes multi-window, __host.tray, __host.hotkeys, and cleans
   assert_eq(td.active_count(), 1)
   assert_eq(hd.registered_count(), 1)
 
-  assert_true(td.simulate_item_click("t1", "cb"))
+  assert_true(td.simulate_item_click(tray_native_id(td, "t1"), "cb"))
   assert_true(hd.simulate_trigger("hk1"))
   let js2 =
     #|(() => {
