@@ -1,5 +1,5 @@
 {
-  description = "mbt-ui-hermes — Hermes JS engine host on opraying/ui-host";
+  description = "mbt-caps-hermes — Hermes engine extensions for opraying/caps";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/ef34387ddd751e1ab8857adf4676492d32eb24ec";
@@ -40,7 +40,7 @@
               moonbitToolchain
             ];
             shellHook = ''
-              echo "mbt-ui-hermes: moon=$(command -v moon || echo missing) node=$(command -v node || echo missing)"
+              echo "mbt-caps-hermes: moon=$(command -v moon || echo missing) node=$(command -v node || echo missing)"
             '';
           };
         }
