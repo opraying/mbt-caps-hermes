@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.3] - 2026-12-12
+
+_Milestone m0: pin-update._
+
+## [0.4.2] - 2026-12-12
+
+_Milestone m0: pin-update._
+
+## [0.4.1] - 2026-12-12
+
+_Milestone m0: pin-update, unpublished._
+
 ## 0.4.1
 
 - `extension_of` no longer generates and evaluates JS source per table when
@@ -85,3 +97,5 @@
 
 - First release: the Hermes engine extensions for opraying/caps, extracted
   from an app framework. Web API preludes are host-supplied (`CapsPreludes`).
+
+
