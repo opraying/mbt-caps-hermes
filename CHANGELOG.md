@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.1] - 2026-12-12
+
+_Milestone m0: pin-update, unpublished._
+
 ## 0.4.1
 
 - `extension_of` no longer generates and evaluates JS source per table when

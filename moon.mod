@@ -21,7 +21,7 @@ description = "Hermes engine extensions for opraying/caps: fs, db, crypto, intl,
 
 import {
   "opraying/caps@0.4.0",
-  "opraying/hermes@0.2.1",
-  "opraying/ui-hermes@0.1.5",
-  "opraying/ui-host@0.1.22",
+  "opraying/hermes@0.2.2",
+  "opraying/ui-hermes@0.1.6",
+  "opraying/ui-host@0.1.67",
 }
