@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.2] - 2026-12-12
+
+_Milestone m0: pin-update._
+
 ## [0.4.1] - 2026-12-12
 
 _Milestone m0: pin-update, unpublished._
@@ -89,3 +93,4 @@ _Milestone m0: pin-update, unpublished._
 
 - First release: the Hermes engine extensions for opraying/caps, extracted
   from an app framework. Web API preludes are host-supplied (`CapsPreludes`).
+
