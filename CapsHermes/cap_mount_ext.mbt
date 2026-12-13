@@ -164,9 +164,11 @@ pub fn[H] extension_of(
 /// same `CapSession` event/dispatch pipeline (safe for Mode 2 MoonBit+JS).
 pub fn extensions_of_session(
   session : @cap_session.CapSession,
+  close_on_destroy~ : Bool = true,
 ) -> Array[@extension.EngineExtension] {
   let router : Ref[@extension.HostEventRouter?] = { val: None, }
-  let router_stash : Array[@cap_session.NamespacedCapEvent] = []
+  let installed : Ref[Bool] = { val: false, }
+  let pushed_without_mbt_sub : Map[String, Bool] = Map([])
   let emit_session_events = fn(
     r : @extension.HostEventRouter,
     events : Array[@cap_session.NamespacedCapEvent],
@@ -188,7 +190,12 @@ pub fn extensions_of_session(
         None => None
       }
       emit_channel(r, spec, ch, fresh)
-      ignore(session.take_channel(ch))
+      let drained = session.take_ns_channel(ns, ch)
+      if !drained.is_empty() && !session.has_subscribers(ch) {
+        pushed_without_mbt_sub["\{ns}::\{ch}"] = true
+      } else {
+        pushed_without_mbt_sub.remove("\{ns}::\{ch}")
+      }
     }
   }
   let pull_session = fn(ns : String, channel : String) -> String {
@@ -196,12 +203,12 @@ pub fn extensions_of_session(
     if router.val is Some(r) {
       items.append(batch_items(r.take_channel(channel)))
     }
-    items.append(session.take_channel(channel))
+    items.append(session.take_ns_channel(ns, channel))
     let others : Array[@cap_session.NamespacedCapEvent] = []
     for ev in session.pump() {
       if ev.ns == ns && ev.channel == channel {
         items.push(ev.payload)
-        ignore(session.take_channel(channel))
+        ignore(session.take_ns_channel(ns, channel))
       } else {
         others.push(ev)
       }
@@ -216,44 +223,48 @@ pub fn extensions_of_session(
       "__caps_session_lifecycle",
       install=fn(_vm, ctx) {
         router.val = Some(ctx.host_events)
+        installed.val = true
         Ok(())
       },
       on_begin_frame=fn() {
         session.poll_tasks()
         guard router.val is Some(r) else { return }
-        if !router_stash.is_empty() {
-          let saved = router_stash.copy()
-          router_stash.clear()
-          emit_session_events(r, saved)
-        }
         let emitted = session.pump()
         if !emitted.is_empty() {
           emit_session_events(r, emitted)
         }
       },
       on_step_frame=fn(_rt) { session.step_frame() },
-      has_pending_io=fn() { !router_stash.is_empty() || session.has_pending() },
+      has_pending_io=fn() { session.has_pending() },
       on_reload=fn() {
         if router.val is Some(r) {
           for m in session.mounts() {
             for ev in m.events {
               if ev.survives_reload {
+                let key = "\{m.ns}::\{ev.channel}"
+                let deliver_to_subs = pushed_without_mbt_sub
+                  .get(key)
+                  .unwrap_or(false)
                 for p in batch_items(r.take_channel(ev.channel)) {
-                  router_stash.push({
-                    ns: m.ns,
-                    channel: ev.channel,
-                    payload: p,
-                  })
+                  session.stash_reload_event(
+                    m.ns,
+                    ev.channel,
+                    p,
+                    deliver_to_subscribers=deliver_to_subs,
+                  )
                 }
               }
             }
           }
         }
+        pushed_without_mbt_sub.clear()
         session.reload()
       },
       on_destroy=fn() {
-        router_stash.clear()
-        session.close()
+        pushed_without_mbt_sub.clear()
+        if close_on_destroy && installed.val {
+          session.close()
+        }
       },
     ),
   ]

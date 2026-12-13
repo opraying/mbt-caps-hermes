@@ -379,3 +379,110 @@ test "build_caps_extensions with session routes built-in and custom CapMount thr
   assert_true(cap_session.is_closed())
   assert_true(counter.closed)
 }
+
+///|
+test "two session-scoped Hermes bundles isolate secondary windows, notifications, and dnd on shared NativeCapBundle" {
+  let wm_drv = @caps_window.MemoryWindowManager::single_display(
+    1280.0, 800.0, 2.0,
+  )
+  let notif_drv = @caps_desktop_io.MemoryNotificationDriver::new()
+  let shared_bundle = {
+    ..@caps_bundle.NativeCapBundle::memory(platform="shared-desktop"),
+    window_manager: wm_drv,
+    notification: notif_drv,
+  }
+  let s1 = @cap_session.CapSession::new(shared_bundle)
+  let s2 = @cap_session.CapSession::new(shared_bundle)
+  let g1 = caps_boot(
+    build_caps_extensions(
+      config=CapsExtensionsConfig::default(session=Some(s1)),
+    ),
+  )
+  let g2 = caps_boot(
+    build_caps_extensions(
+      config=CapsExtensionsConfig::default(session=Some(s2)),
+    ),
+  )
+  assert_eq(
+    caps_eval(
+      g1,
+      (
+        #|(() => {
+        #|  __host.window.openWindow(JSON.stringify({ id: "w1", title: "W1", width: 200, height: 150 }));
+        #|  __host.notifications.show(JSON.stringify({ id: "n1", title: "N1", body: "one" }));
+        #|  return "1";
+        #|})()
+      ),
+    ),
+    "1",
+  )
+  assert_eq(
+    caps_eval(
+      g2,
+      (
+        #|(() => {
+        #|  __host.window.openWindow(JSON.stringify({ id: "w2", title: "W2", width: 200, height: 150 }));
+        #|  __host.notifications.show(JSON.stringify({ id: "n1", title: "N2", body: "two" }));
+        #|  return "2";
+        #|})()
+      ),
+    ),
+    "2",
+  )
+  shared_bundle.dnd_host.push_event({
+    kind: @caps_desktop_io.FileDropEventKind::Drop,
+    x: 4.0,
+    y: 5.0,
+    paths: ["/tmp/shared.txt"],
+    mime_types: ["text/plain"],
+  })
+  assert_eq(caps_eval(g1, "String(__host.dnd.pendingLen())"), "1")
+  assert_eq(caps_eval(g2, "String(__host.dnd.pendingLen())"), "1")
+
+  // Closing g1 destroys only g1's window/notification/dnd session; g2 remains intact.
+  g1.close()
+  assert_eq(wm_drv.list_windows(), ["w2"])
+  assert_eq(notif_drv.active_specs().length(), 1)
+  assert_eq(notif_drv.active_specs()[0].title, "N2")
+  assert_eq(caps_eval(g2, "String(__host.dnd.pendingLen())"), "1")
+  assert_eq(
+    caps_eval(g2, "String(__host.window.closeWindow('w1'))"),
+    "false",
+  )
+  g2.close()
+  assert_eq(wm_drv.list_windows(), [])
+  assert_eq(notif_drv.active_specs().length(), 0)
+}
+
+///|
+test "Mode 2 survives_reload delivers to late-mounted MoonBit subscriber without duplicating existing subscriber" {
+  let links = @caps_app_links.DeepLinkHost::new()
+  links.push_url("app://cold")
+  let session = @cap_session.CapSession::new({
+    ..@caps_bundle.NativeCapBundle::memory(),
+    app_links: links,
+  })
+  let exts = extensions_of_session(session)
+  let g = caps_boot(exts)
+  // Frame 1: no JS listener yet and no MoonBit listener yet -> sits in HostEventRouter.
+  caps_step(g, 0.0)
+  caps_reload(g, exts, "1;")
+  // Post-reload before next frame, MoonBit subscriber mounts -> must still receive "app://cold" once!
+  let late_seen : Array[Json] = []
+  let unsub_late = session.subscribe(@caps_app_links.DEEP_LINK_CHANNEL, fn(p) {
+    late_seen.push(p)
+  })
+  caps_step(g, 16.0)
+  assert_eq(late_seen.length(), 1)
+  assert_true(late_seen[0].stringify().contains("app://cold"))
+
+  // Now MoonBit subscriber WAS already active before reload: second reload must NOT double-deliver.
+  links.push_url("app://second")
+  caps_step(g, 32.0)
+  assert_eq(late_seen.length(), 2)
+  caps_reload(g, exts, "1;")
+  caps_step(g, 48.0)
+  assert_eq(late_seen.length(), 2)
+  unsub_late()
+  g.close()
+}

@@ -42,7 +42,7 @@ pub fn[H] extension_of(@CapMount.CapMount[H]) -> @HermesExtension.EngineExtensio
 
 pub fn extension_of_erased(@CapMount.AnyMountedCap, manage_lifecycle? : Bool) -> @HermesExtension.EngineExtension
 
-pub fn extensions_of_session(@CapSession.CapSession) -> Array[@HermesExtension.EngineExtension]
+pub fn extensions_of_session(@CapSession.CapSession, close_on_destroy? : Bool) -> Array[@HermesExtension.EngineExtension]
 
 pub fn file_panel_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
 
