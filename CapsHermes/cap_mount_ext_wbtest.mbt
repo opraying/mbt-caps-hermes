@@ -188,3 +188,49 @@ test "lean: tray helpers, object setMenu and onTrayEvent from a bytecode guest" 
   assert_eq(global_str(g, "__leanRaw"), "tray;tray;")
   g.close()
 }
+
+///|
+priv struct HermesCounterHost {
+  mut count : Int32
+  mut closed : Bool
+}
+
+///|
+test "extensions_of_session shares one live custom CapSession across Hermes JS and MoonBit host and closes cleanly" {
+  let session = @cap_session.CapSession::memory(app_id="hermes.cap_session")
+  let slot : @cap_mount.CapSlot[HermesCounterHost] = @cap_mount.CapSlot::new(
+    "com.acme.counter",
+  )
+  let table : @cap_table.CapTable[HermesCounterHost] = @cap_table.CapTable::new(
+    "com.acme.counter",
+    [
+      @cap_table.OpSpec::new("inc", ret=Int, fn(h, _args) {
+        h.count += 1
+        Ok(Int(h.count))
+      }),
+    ],
+  )
+  session.mount(
+    slot,
+    @cap_mount.CapMount::new(
+      table,
+      make_host=fn() { { count: 0, closed: false, } },
+      destroy=fn(h) { h.closed = true },
+    ),
+  )
+  let g = caps_boot(extensions_of_session(session))
+  assert_eq(
+    caps_eval(g, "String(globalThis.__host['com.acme.counter'].inc())"),
+    "1",
+  )
+  assert_eq(
+    caps_eval(g, "String(globalThis.__host['com.acme.counter'].inc())"),
+    "2",
+  )
+  let host = session.host(slot).unwrap()
+  assert_eq(host.count, 2)
+  assert_false(host.closed)
+  g.close()
+  assert_true(session.is_closed())
+  assert_true(host.closed)
+}

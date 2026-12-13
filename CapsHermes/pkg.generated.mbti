@@ -5,6 +5,7 @@ import {
   "opraying/caps/AppLinks",
   "opraying/caps/CapBundle",
   "opraying/caps/CapMount",
+  "opraying/caps/CapSession",
   "opraying/caps/Crypto",
   "opraying/caps/Db",
   "opraying/caps/DesktopIo",
@@ -38,6 +39,10 @@ pub fn ecosystem_caps_extension(CapsExtensionsConfig, registry? : EcosystemCapRe
 pub fn ecosystem_error_json(String) -> String
 
 pub fn[H] extension_of(@CapMount.CapMount[H]) -> @HermesExtension.EngineExtension
+
+pub fn extension_of_erased(@CapMount.AnyMountedCap, manage_lifecycle? : Bool) -> @HermesExtension.EngineExtension
+
+pub fn extensions_of_session(@CapSession.CapSession) -> Array[@HermesExtension.EngineExtension]
 
 pub fn file_panel_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
 

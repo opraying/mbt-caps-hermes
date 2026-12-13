@@ -2,6 +2,132 @@
 /// Generic Hermes mounting of an `opraying/caps` `CapMount`.
 
 ///|
+/// Hermes engine extension serving an erased `AnyMountedCap` as `__host.<ns>`.
+pub fn extension_of_erased(
+  cap : @cap_mount.AnyMountedCap,
+  manage_lifecycle~ : Bool = true,
+) -> @extension.EngineExtension {
+  let ns = cap.ns
+  let helper_spec = cap_helper_spec_erased(cap)
+  let router : Ref[@extension.HostEventRouter?] = { val: None, }
+  // Undelivered events of reload-surviving channels, re-emitted next frame.
+  let stash : Array[@cap_mount.CapEvent] = []
+  let emit = fn(
+    r : @extension.HostEventRouter,
+    events : Array[@cap_mount.CapEvent],
+  ) {
+    for channel in event_channels(events) {
+      let fresh = events
+        .filter(fn(e) { e.channel == channel })
+        .map(fn(e) { e.payload })
+      emit_channel(r, cap.event(channel), channel, fresh)
+    }
+  }
+  let pull = fn(r : @extension.HostEventRouter?, channel : String) -> String {
+    let items : Array[Json] = []
+    if r is Some(r) {
+      items.append(batch_items(r.take_channel(channel)))
+    }
+    let others : Array[@cap_mount.CapEvent] = []
+    for e in (cap.pump)() {
+      if e.channel == channel {
+        items.push(e.payload)
+      } else {
+        others.push(e)
+      }
+    }
+    if r is Some(r) {
+      emit(r, others)
+    }
+    Json::array(items).stringify()
+  }
+  @extension.EngineExtension::new(
+    ns,
+    install=fn(session, ctx) {
+      router.val = Some(ctx.host_events)
+      if cap.eager {
+        (cap.ensure_live)()
+      }
+      session.install_lazy_cap(
+        ns,
+        fn() {
+          (cap.ensure_live)()
+          let svc = @HostSession.CapService::system(ns, cap.op_names(), fn(
+            op,
+            args,
+            _ctx,
+          ) {
+            for ev in cap.events {
+              if ev.poll_op == Some(op) {
+                return Ok(Str(pull(router.val, ev.channel)))
+              }
+            }
+            match (cap.dispatch)(op, args) {
+              Ok(ret) => Ok(ret)
+              Err(e) => Err(e.to_string())
+            }
+          })
+          (svc, None)
+        },
+        setup_fn?=helper_spec.map(fn(spec) {
+          fn(rt : @HermesRuntime.Runtime) raise {
+            install_cap_helpers(rt, ns, spec)
+          }
+        }),
+      ) catch {
+        e => return Err("install \{ns} cap failed: \{e}")
+      }
+      Ok(())
+    },
+    on_begin_frame=fn() {
+      guard router.val is Some(r) else { return }
+      if !stash.is_empty() {
+        let saved = stash.copy()
+        stash.clear()
+        emit(r, saved)
+      }
+      let events = (cap.pump)()
+      if !events.is_empty() {
+        emit(r, events)
+      }
+    },
+    on_step_frame=fn(_rt) {
+      if manage_lifecycle {
+        (cap.step_frame)()
+      } else {
+        false
+      }
+    },
+    has_pending_io=fn() { !stash.is_empty() || (cap.has_pending)() },
+    on_reload=fn() {
+      for ev in cap.events {
+        if ev.survives_reload && router.val is Some(r) {
+          for p in batch_items(r.take_channel(ev.channel)) {
+            stash.push({ channel: ev.channel, payload: p, })
+          }
+        }
+      }
+      if manage_lifecycle {
+        (cap.reload)()
+        if (cap.is_live)() {
+          for e in (cap.take_events)() {
+            if cap.event(e.channel) is Some(ev) && ev.survives_reload {
+              stash.push(e)
+            }
+          }
+        }
+      }
+    },
+    on_destroy=fn() {
+      stash.clear()
+      if manage_lifecycle {
+        (cap.close)()
+      }
+    },
+  )
+}
+
+///|
 /// Hermes engine extension serving `mount` as `__host.<ns>`.
 ///
 /// - The host is created on the first read of `__host.<ns>` (lazy cap), or at
@@ -28,115 +154,31 @@
 pub fn[H] extension_of(
   mount : @cap_mount.CapMount[H],
 ) -> @extension.EngineExtension {
-  let table = mount.table
-  let ns = table.ns
-  let cap = mount.instance()
-  let helper_spec = cap_helper_spec(table)
-  let router : Ref[@extension.HostEventRouter?] = { val: None, }
-  // Undelivered events of reload-surviving channels, re-emitted next frame.
-  let stash : Array[@cap_mount.CapEvent] = []
-  let emit = fn(
-    r : @extension.HostEventRouter,
-    events : Array[@cap_mount.CapEvent],
-  ) {
-    for channel in event_channels(events) {
-      let fresh = events
-        .filter(fn(e) { e.channel == channel })
-        .map(fn(e) { e.payload })
-      emit_channel(r, table.event(channel), channel, fresh)
-    }
+  extension_of_erased(mount.erase())
+}
+
+///|
+/// Mount an entire `@cap_session.CapSession` onto Hermes: one lifecycle
+/// coordinator (`poll_tasks`, `step_frame`, `reload`, `close`) plus one
+/// `__host.<ns>` lazy extension per mounted capability.
+pub fn extensions_of_session(
+  session : @cap_session.CapSession,
+) -> Array[@extension.EngineExtension] {
+  let out : Array[@extension.EngineExtension] = [
+    @extension.EngineExtension::new(
+      "__caps_session_lifecycle",
+      install=fn(_vm, _ctx) { Ok(()) },
+      on_begin_frame=fn() { session.poll_tasks() },
+      on_step_frame=fn(_rt) { session.step_frame() },
+      has_pending_io=fn() { session.has_pending() },
+      on_reload=fn() { session.reload() },
+      on_destroy=fn() { session.close() },
+    ),
+  ]
+  for m in session.mounts() {
+    out.push(extension_of_erased(m, manage_lifecycle=false))
   }
-  let pull = fn(r : @extension.HostEventRouter?, channel : String) -> String {
-    let items : Array[Json] = []
-    if r is Some(r) {
-      items.append(batch_items(r.take_channel(channel)))
-    }
-    let others : Array[@cap_mount.CapEvent] = []
-    for e in cap.pump() {
-      if e.channel == channel {
-        items.push(e.payload)
-      } else {
-        others.push(e)
-      }
-    }
-    if r is Some(r) {
-      emit(r, others)
-    }
-    Json::array(items).stringify()
-  }
-  @extension.EngineExtension::new(
-    ns,
-    install=fn(session, ctx) {
-      router.val = Some(ctx.host_events)
-      if mount.eager {
-        ignore(cap.host())
-      }
-      session.install_lazy_cap(
-        ns,
-        fn() {
-          ignore(cap.host())
-          let svc = @HostSession.CapService::system(ns, table.names(), fn(
-            op,
-            args,
-            _ctx,
-          ) {
-            for ev in table.events {
-              if ev.poll_op == Some(op) {
-                return Ok(Str(pull(router.val, ev.channel)))
-              }
-            }
-            match cap.dispatch(op, args) {
-              Ok(ret) => Ok(ret)
-              Err(e) => Err(e.to_string())
-            }
-          })
-          (svc, None)
-        },
-        setup_fn?=helper_spec.map(fn(spec) {
-          fn(rt : @HermesRuntime.Runtime) raise {
-            install_cap_helpers(rt, ns, spec)
-          }
-        }),
-      ) catch {
-        e => return Err("install \{ns} cap failed: \{e}")
-      }
-      Ok(())
-    },
-    on_begin_frame=fn() {
-      guard router.val is Some(r) else { return }
-      if !stash.is_empty() {
-        let saved = stash.copy()
-        stash.clear()
-        emit(r, saved)
-      }
-      let events = cap.pump()
-      if !events.is_empty() {
-        emit(r, events)
-      }
-    },
-    has_pending_io=fn() { !stash.is_empty() || cap.has_pending() },
-    on_reload=fn() {
-      for ev in table.events {
-        if ev.survives_reload && router.val is Some(r) {
-          for p in batch_items(r.take_channel(ev.channel)) {
-            stash.push({ channel: ev.channel, payload: p, })
-          }
-        }
-      }
-      cap.reload()
-      if cap.is_live() {
-        for e in (mount.take_events)(cap.host()) {
-          if table.event(e.channel) is Some(ev) && ev.survives_reload {
-            stash.push(e)
-          }
-        }
-      }
-    },
-    on_destroy=fn() {
-      stash.clear()
-      cap.close()
-    },
-  )
+  out
 }
 
 ///|
@@ -195,12 +237,12 @@ fn emit_channel(
 /// `__host.<ns>` when it materializes: JSON-stringify object arguments of
 /// structured parameters (`wrap`) and the `on<Channel>Event` helpers (`on`).
 /// `None` when the table needs neither.
-fn[H] cap_helper_spec(table : @cap_table.CapTable[H]) -> String? {
+fn cap_helper_spec_erased(cap : @cap_mount.AnyMountedCap) -> String? {
   let wraps : Array[Json] = []
-  for op in table.ops {
+  for op in cap.ops {
     let idx : Array[Json] = []
     for i, a in op.args {
-      if a.1.is_structured(types=table.types) {
+      if a.1.is_structured(types=cap.types) {
         idx.push(Json::number(i.to_double()))
       }
     }
@@ -208,7 +250,7 @@ fn[H] cap_helper_spec(table : @cap_table.CapTable[H]) -> String? {
       wraps.push(Json::array([Json::string(op.name), Json::array(idx)]))
     }
   }
-  let helpers : Array[Json] = table.events.map(fn(ev) {
+  let helpers : Array[Json] = cap.events.map(fn(ev) {
     Json::array([Json::string(ev.helper_name()), Json::string(ev.channel)])
   })
   if wraps.is_empty() && helpers.is_empty() {
