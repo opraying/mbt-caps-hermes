@@ -1,43 +1,51 @@
 # opraying/caps-hermes
 
-Engine extensions that expose [`opraying/caps`](https://github.com/opraying/mbt-caps)
-capabilities to JavaScript guests running on
-[`opraying/ui-hermes`](https://github.com/opraying/mbt-ui-hermes).
+Hermes engine extensions that expose `opraying/caps` capabilities to JavaScript guests running on `opraying/ui-hermes` (`__host.*` services, lazy Web API preludes, and declarative `CapMount` adapters).
 
-`build_caps_extensions(config~)` returns one `EngineExtension` per service
-(`__host.fs`, `__host.db`, `__host.crypto`, `__host.audio`, `__host.window`,
-...). Pass them to `GuestConfig::new(extensions=...)`. Most services are
-lazy: a guest pays for one only when it first touches it.
+- **Supported targets**: `native`
 
-Push events reach the guest as `globalThis.__hostEvent(channel, payloadJson)`
-(`tray`, `hotkeys`, `filePanel`, and `deep_link` with `{"url": ...}` for every
-URL opened through the bundle's `DeepLinkHost`); they are buffered until the
-guest installs `__hostEvent`. Channels of `extension_of` mounts (`tray`,
-`hotkeys`, `deep_link`) carry a JSON array of payloads per call; their
-`__host.<ns>.on<Channel>Event(cb)` helpers call `cb` once per payload
-(`__host.appLinks.onDeepLinkEvent`). `__host.appLinks.appUrl()` returns the
-latest URL.
+## Packages
 
-`extension_of(mount)` mounts any `opraying/caps` `CapMount` (a declarative
-`CapTable` plus host lifecycle) as `__host.<ns>`: checked arguments, lazy host,
-per-frame events on the host-event router, `__host.<ns>.on<Channel>Event(cb)`
-helpers and the mount's reload policy. `__host.tray`, `__host.hotkeys` and
-`__host.appLinks` are built this way; `CapTable::to_dts()` gives their TypeScript declarations.
+| Package | Target | Role |
+| --- | --- | --- |
+| `opraying/caps-hermes/CapsHermes` | `native` | `build_caps_extensions`, `CapsExtensionsConfig`, `CapsExtensionsBundle`, `CapsPreludes`, `extension_of`, individual capability extensions, `EcosystemCapRegistry` |
 
-`CapsExtensionsConfig` carries the `CapBundle` (the platform drivers, e.g.
-from `opraying/caps-native`) and host callbacks such as window control.
+## Usage
 
-## Web API preludes
+Add to `moon.mod`:
 
-`navigator.clipboard`, `crypto.subtle` and Web Audio are JavaScript layers
-over the `__host.*` services. This package does not ship that JavaScript:
-the host passes precompiled Hermes bytecode in `CapsPreludes`, and each
-global is installed lazily. Without a prelude that Web API is absent; the
-`__host.*` service is still there.
-
-## Development
-
-```sh
-source scripts/setup-env.sh
-./scripts/ci.sh
+```json
+"import": {
+  "opraying/caps-hermes": "0.4.4"
+}
 ```
+
+Build extensions from a `NativeCapBundle` (for example from `opraying/caps-native` or `NativeCapBundle::memory()`) and pass them into `GuestConfig`:
+
+```moonbit
+let config = @CapsHermes.CapsExtensionsConfig::default(
+  bundle=native_bundle,
+  preludes=@CapsHermes.CapsPreludes::none(),
+)
+let caps_bundle = @CapsHermes.CapsExtensionsBundle::new(config~)
+let guest_cfg = @HermesSession.GuestConfig::new(
+  extensions=caps_bundle.extensions(),
+)
+```
+
+Mount any declarative `opraying/caps/CapMount` directly onto `__host.<ns>`:
+
+```moonbit
+let tray_ext = @CapsHermes.extension_of(@Tray.tray_cap_mount())
+```
+
+## Runtime Caveats
+
+- **Lazy services**: most `__host.*` capability services initialize lazily on first access from JS.
+- **Push events**: `tray`, `hotkeys`, `filePanel`, and `deep_link` emit through `globalThis.__hostEvent(channel, payloadJson)`. `extension_of` mounts deliver a JSON array of payloads per call and generate `__host.<ns>.on<Channel>Event(cb)` helpers (`CapTable::to_dts()` emits matching TypeScript declarations).
+- **Web API preludes**: `navigator.clipboard`, `crypto.subtle`, and Web Audio JS layers are not embedded; pass precompiled Hermes bytecode via `CapsPreludes`. Without a prelude, those Web API globals are absent while `__host.*` remains active.
+- **No platform drivers bundled**: supply a platform `NativeCapBundle` from `opraying/caps-native` for real OS access.
+
+## Changelog & License
+
+See [CHANGELOG.md](CHANGELOG.md) and [LICENSE](LICENSE) (Apache-2.0).
