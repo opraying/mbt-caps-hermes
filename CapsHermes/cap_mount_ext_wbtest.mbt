@@ -445,10 +445,7 @@ test "two session-scoped Hermes bundles isolate secondary windows, notifications
   assert_eq(notif_drv.active_specs().length(), 1)
   assert_eq(notif_drv.active_specs()[0].title, "N2")
   assert_eq(caps_eval(g2, "String(__host.dnd.pendingLen())"), "1")
-  assert_eq(
-    caps_eval(g2, "String(__host.window.closeWindow('w1'))"),
-    "false",
-  )
+  assert_eq(caps_eval(g2, "String(__host.window.closeWindow('w1'))"), "false")
   g2.close()
   assert_eq(wm_drv.list_windows(), [])
   assert_eq(notif_drv.active_specs().length(), 0)
