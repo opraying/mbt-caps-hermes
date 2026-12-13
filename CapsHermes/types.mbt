@@ -28,6 +28,11 @@ pub(all) struct CapsExtensionsConfig {
   /// Injectable `(service, op, payload_json) -> result_json` router for the
   /// lazy `__hostEcosystemDispatch` global (e.g. `NativeCapBundle::dispatch_service_op`).
   ecosystem_dispatcher : ((String, String, String) -> String)?
+  /// Optional unified per-session capability lifecycle & CapMount coordinator.
+  /// When set, `tray`, `hotkeys`, `appLinks`, and custom `CapMount` slots on
+  /// `session` share `CapSession` as a single source of truth via
+  /// `extensions_of_session(session)` while `bundle` defaults to `session.bundle()`.
+  session : @cap_session.CapSession?
   /// Monotonic clock for `sys.monotonicNanos` / uptime.
   monotonic_nanos : () -> Int64
 }
@@ -74,6 +79,7 @@ pub fn CapsExtensionsConfig::default(
   window_resize~ : ((Double, Double) -> Unit)? = None,
   window_configure~ : ((String) -> Unit)? = None,
   ecosystem_dispatcher~ : ((String, String, String) -> String)? = None,
+  session~ : @cap_session.CapSession? = None,
   monotonic_nanos~ : () -> Int64 = fn() {
     @env.now().reinterpret_as_int64() * 1_000_000L
   },
@@ -102,6 +108,7 @@ pub fn CapsExtensionsConfig::default(
     window_resize,
     window_configure,
     ecosystem_dispatcher,
+    session,
     monotonic_nanos,
   }
 }
@@ -118,53 +125,65 @@ pub struct CapsExtensionsBundle {
 pub fn CapsExtensionsBundle::new(
   config~ : CapsExtensionsConfig = CapsExtensionsConfig::default(),
 ) -> CapsExtensionsBundle {
+  let eff_bundle = match config.session {
+    Some(s) => s.bundle()
+    None => config.bundle
+  }
+  let eff_config = { ..config, bundle: eff_bundle, }
   // Share the NativeCapBundle DndHost so host set_dnd_host / push_file_drop
   // and guest `__host.dnd.drainEvents` see the same queue. Do not create a
   // second box here.
   let dnd_box : Ref[@caps_desktop_io.DndHost?] = {
-    val: Some(config.bundle.dnd_host),
+    val: Some(eff_config.bundle.dnd_host),
   }
   let extensions : Array[@extension.EngineExtension] = [
-    clipboard_extension(config),
-    storage_extension(config),
-    secrets_extension(config),
-    net_extension(config),
-    io_extension(config),
-    file_panel_extension(config),
+    clipboard_extension(eff_config),
+    storage_extension(eff_config),
+    secrets_extension(eff_config),
+    net_extension(eff_config),
+    io_extension(eff_config),
+    file_panel_extension(eff_config),
     fs_extension(
-      data_dir=config.data_dir,
-      fs_root=config.fs_root,
-      fs_disk=config.fs_disk,
+      data_dir=eff_config.data_dir,
+      fs_root=eff_config.fs_root,
+      fs_disk=eff_config.fs_disk,
     ),
     intl_extension(),
     crypto_extension(
-      sha256=config.sha256,
-      random_bytes=config.random_bytes,
-      crypto_driver=Some(config.bundle.crypto),
-      prelude=config.preludes.webcrypto,
+      sha256=eff_config.sha256,
+      random_bytes=eff_config.random_bytes,
+      crypto_driver=Some(eff_config.bundle.crypto),
+      prelude=eff_config.preludes.webcrypto,
     ),
     db_extension(
-      db_driver=Some(config.bundle.sqlite),
-      data_dir=config.data_dir,
-      fs_disk=config.fs_disk,
+      db_driver=Some(eff_config.bundle.sqlite),
+      data_dir=eff_config.data_dir,
+      fs_disk=eff_config.fs_disk,
     ),
-    window_extension(config),
-    tray_extension(tray_driver=Some(config.bundle.tray)),
-    hotkeys_extension(hotkey_driver=Some(config.bundle.hotkeys)),
-    dialog_extension_for(config),
-    notifications_extension_for(config),
+    window_extension(eff_config),
+    dialog_extension_for(eff_config),
+    notifications_extension_for(eff_config),
     dnd_extension_with_box(dnd_box),
     audio_extension(
-      audio_driver=Some(config.bundle.audio),
-      audio_codec=Some(config.bundle.audio_codec),
-      audio_input=Some(config.bundle.audio_input),
-      permission_driver=Some(config.bundle.permissions),
-      prelude=config.preludes.webaudio,
+      audio_driver=Some(eff_config.bundle.audio),
+      audio_codec=Some(eff_config.bundle.audio_codec),
+      audio_input=Some(eff_config.bundle.audio_input),
+      permission_driver=Some(eff_config.bundle.permissions),
+      prelude=eff_config.preludes.webaudio,
     ),
-    ecosystem_caps_extension(config),
-    sys_extension(config),
-    app_links_extension(config.bundle.app_links),
+    ecosystem_caps_extension(eff_config),
+    sys_extension(eff_config),
   ]
+  match config.session {
+    Some(cap_session) => extensions.append(extensions_of_session(cap_session))
+    None => {
+      extensions.push(tray_extension(tray_driver=Some(eff_config.bundle.tray)))
+      extensions.push(
+        hotkeys_extension(hotkey_driver=Some(eff_config.bundle.hotkeys)),
+      )
+      extensions.push(app_links_extension(eff_config.bundle.app_links))
+    }
+  }
   { extensions, dnd_box, }
 }
 

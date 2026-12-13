@@ -106,9 +106,10 @@ pub(all) struct CapsExtensionsConfig {
   window_resize : ((Double, Double) -> Unit)?
   window_configure : ((String) -> Unit)?
   ecosystem_dispatcher : ((String, String, String) -> String)?
+  session : @CapSession.CapSession?
   monotonic_nanos : () -> Int64
 }
-pub fn CapsExtensionsConfig::default(bundle? : @CapBundle.NativeCapBundle, preludes? : CapsPreludes, width? : Double, height? : Double, scale? : Double, sha256? : ((Bytes) -> Bytes)?, random_bytes? : ((Int32) -> Result[Bytes, String])?, data_dir? : String?, fs_root? : String?, fs_disk? : @Fs.FsDiskOps?, title? : String, window_chrome? : String?, titlebar_style? : String, window_material? : String?, transparent? : Bool, window_set_title? : ((String) -> Unit)?, window_start_drag? : (() -> Unit)?, window_minimize? : (() -> Unit)?, window_toggle_maximize? : (() -> Unit)?, window_close? : (() -> Unit)?, window_resize? : ((Double, Double) -> Unit)?, window_configure? : ((String) -> Unit)?, ecosystem_dispatcher? : ((String, String, String) -> String)?, monotonic_nanos? : () -> Int64) -> Self
+pub fn CapsExtensionsConfig::default(bundle? : @CapBundle.NativeCapBundle, preludes? : CapsPreludes, width? : Double, height? : Double, scale? : Double, sha256? : ((Bytes) -> Bytes)?, random_bytes? : ((Int32) -> Result[Bytes, String])?, data_dir? : String?, fs_root? : String?, fs_disk? : @Fs.FsDiskOps?, title? : String, window_chrome? : String?, titlebar_style? : String, window_material? : String?, transparent? : Bool, window_set_title? : ((String) -> Unit)?, window_start_drag? : (() -> Unit)?, window_minimize? : (() -> Unit)?, window_toggle_maximize? : (() -> Unit)?, window_close? : (() -> Unit)?, window_resize? : ((Double, Double) -> Unit)?, window_configure? : ((String) -> Unit)?, ecosystem_dispatcher? : ((String, String, String) -> String)?, session? : @CapSession.CapSession?, monotonic_nanos? : () -> Int64) -> Self
 
 pub(all) struct CapsPreludes {
   clipboard : Bytes?

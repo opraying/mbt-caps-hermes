@@ -301,3 +301,81 @@ test "extensions_of_session: Mode 2 JS and MoonBit subscribe both receive tray e
   unsub()
   g.close()
 }
+
+///|
+test "build_caps_extensions with session routes built-in and custom CapMount through CapSession without duplicate namespaces" {
+  let td = @caps_tray.MemoryTrayDriver::new()
+  let links = @caps_app_links.DeepLinkHost::new()
+  links.push_url("holt://via-session")
+  let bundle = {
+    ..@caps_bundle.NativeCapBundle::memory(platform="session-bundle"),
+    tray: td,
+    app_links: links,
+  }
+  let cap_session = @cap_session.CapSession::new(bundle)
+  let slot : @cap_mount.CapSlot[HermesCounterHost] = @cap_mount.CapSlot::new(
+    "com.acme.counter",
+  )
+  let table : @cap_table.CapTable[HermesCounterHost] = @cap_table.CapTable::new(
+    "com.acme.counter",
+    [
+      @cap_table.OpSpec::new("inc", ret=Int, fn(h, _args) {
+        h.count += 1
+        Ok(Int(h.count))
+      }),
+    ],
+  )
+  cap_session.mount(
+    slot,
+    @cap_mount.CapMount::new(
+      table,
+      make_host=fn() { { count: 0, closed: false, } },
+      destroy=fn(h) { h.closed = true },
+    ),
+  )
+  let exts = build_caps_extensions(
+    config=CapsExtensionsConfig::default(session=Some(cap_session)),
+  )
+  let g = caps_boot(exts)
+  // Step once with JS deep-link listener + tray + custom counter + non-CapMount clipboard/sys.
+  assert_eq(
+    caps_eval(
+      g,
+      (
+        #|(() => {
+        #|  globalThis.__sessionLinks = [];
+        #|  __host.appLinks.onDeepLinkEvent((e) => globalThis.__sessionLinks.push(e.url));
+        #|  __host.tray.create("s", "S");
+        #|  __host.tray.setMenu("s", [{ id: "ok", label: "OK" }]);
+        #|  const c1 = __host['com.acme.counter'].inc();
+        #|  return String(c1) + "|" + typeof __host.clipboard.read;
+        #|})()
+      ),
+    ),
+    "1|function",
+  )
+  caps_step(g, 0.0)
+  assert_eq(
+    caps_eval(g, "globalThis.__sessionLinks.join(',')"),
+    "holt://via-session",
+  )
+  // Tray created via JS lives inside cap_session's namespaced tray host.
+  assert_eq(cap_session.host(@cap_session.tray_slot).unwrap().ids(), ["s"])
+  let native_id = cap_session
+    .host(@cap_session.tray_slot)
+    .unwrap()
+    .native_id("s")
+  assert_true(td.simulate_item_click(native_id, "ok"))
+  let mbt_seen : Array[String] = []
+  let unsub = cap_session.subscribe(@caps_tray.TRAY_CHANNEL, fn(pl) {
+    mbt_seen.push(pl.stringify())
+  })
+  caps_step(g, 16.0)
+  assert_eq(mbt_seen.length(), 1)
+  unsub()
+  let counter = cap_session.host(slot).unwrap()
+  assert_eq(counter.count, 1)
+  g.close()
+  assert_true(cap_session.is_closed())
+  assert_true(counter.closed)
+}
