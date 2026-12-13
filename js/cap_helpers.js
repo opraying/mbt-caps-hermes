@@ -25,6 +25,14 @@
       return f.apply(this, a);
     };
   }
+  function parseRet(ns, name) {
+    const f = ns[name];
+    if (typeof f !== "function") return;
+    ns[name] = function (...a) {
+      const r = f.apply(this, a);
+      return typeof r === "string" ? JSON.parse(r) : r;
+    };
+  }
   function on(channel, cb) {
     if (typeof cb !== "function") throw new TypeError("listener must be a function");
     const bus = g.__hostEventSubs || (g.__hostEventSubs = { channels: new Map(), prev: undefined, fn: undefined, busy: false });
@@ -53,8 +61,9 @@
     const ns = g.__host && g.__host[nsName];
     if (!ns) return;
     const spec = JSON.parse(specJson);
-    spec.wrap.forEach((w) => wrap(ns, w[0], w[1]));
-    spec.on.forEach((e) => {
+    if (spec.wrap) spec.wrap.forEach((w) => wrap(ns, w[0], w[1]));
+    if (spec.parse) spec.parse.forEach((p) => parseRet(ns, p));
+    if (spec.on) spec.on.forEach((e) => {
       const channel = e[1];
       ns[e[0]] = (cb) => on(channel, cb);
     });

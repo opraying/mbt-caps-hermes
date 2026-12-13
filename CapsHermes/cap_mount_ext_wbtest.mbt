@@ -803,3 +803,92 @@ test "CapsExtensionsBundle::new inherits data_dir, fs_root, and fs_disk defaults
   assert_eq(writes3, ["/override/fs/hello.txt"])
   g3.close()
 }
+
+///|
+test "cap_helpers auto-JSON.parse composes with wrap for structured Record/List/Opt returns while preserving raw Json strings" {
+  let slot : @cap_mount.CapSlot[HermesCameraAiHost] = @cap_mount.CapSlot::new(
+    "com.acme.vision_parsed",
+  )
+  let det_type = @cap_table.NamedType::new(
+    "Det",
+    Record([@cap_table.Field::new("label", Str)]),
+  )
+  let table : @cap_table.CapTable[HermesCameraAiHost] = @cap_table.CapTable::new(
+    "com.acme.vision_parsed",
+    types=[det_type],
+    [
+      @cap_table.OpSpec::new(
+        "analyze",
+        args=[("cfg", Record([@cap_table.Field::new("model", Str)]))],
+        ret=Record([
+          @cap_table.Field::new("model", Str),
+          @cap_table.Field::new("ok", Bool),
+        ]),
+        fn(_h, args) {
+          let m = match @cap_table.arg_json(args, 0) {
+            Object(obj) =>
+              match obj.get("model") {
+                Some(String(s)) => s
+                _ => "unknown"
+              }
+            _ => "bad"
+          }
+          Ok(
+            Str(
+              Json::object({
+                "model": Json::string(m),
+                "ok": Json::boolean(true),
+              }).stringify(),
+            ),
+          )
+        },
+      ),
+      @cap_table.OpSpec::new("listDet", ret=List(Ref("Det")), fn(_h, _args) {
+        Ok(Str("[{\"label\":\"cat\"},{\"label\":\"dog\"}]"))
+      }),
+      @cap_table.OpSpec::new(
+        "maybeDet",
+        args=[("hit", Bool)],
+        ret=Opt(Ref("Det")),
+        fn(_h, args) {
+          match args.get(0) {
+            Some(Bool(true)) => Ok(Str("{\"label\":\"fox\"}"))
+            _ => Ok(Undef)
+          }
+        },
+      ),
+      @cap_table.OpSpec::new("rawJson", ret=Json, fn(_h, _args) {
+        Ok(Str("{\"raw\":1}"))
+      }),
+    ],
+  )
+  let session = @cap_session.CapSession::memory()
+  session.mount(
+    slot,
+    @cap_mount.CapMount::new(table, make_host=fn() {
+      { model: "v1", events: [], }
+    }),
+  )
+  let g = caps_boot(extensions_of_session(session))
+  let out = caps_eval(
+    g,
+    (
+      #|(() => {
+      #|  const c = globalThis.__host["com.acme.vision_parsed"];
+      #|  const a = c.analyze({ model: "yolo" });
+      #|  const l = c.listDet();
+      #|  const h1 = c.maybeDet(true);
+      #|  const h0 = c.maybeDet(false);
+      #|  const r = c.rawJson();
+      #|  if (typeof a !== "object" || a.model !== "yolo" || a.ok !== true) return "bad-analyze";
+      #|  if (!Array.isArray(l) || l.length !== 2 || l[1].label !== "dog") return "bad-list";
+      #|  if (typeof h1 !== "object" || h1.label !== "fox") return "bad-opt-some";
+      #|  if (h0 !== undefined && h0 !== null) return "bad-opt-none:" + typeof h0;
+      #|  if (typeof r !== "string" || r !== '{"raw":1}') return "bad-raw:" + typeof r;
+      #|  return "PARSE_OK";
+      #|})()
+    ),
+  )
+  assert_eq(out, "PARSE_OK")
+  g.close()
+}

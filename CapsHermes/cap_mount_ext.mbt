@@ -400,10 +400,12 @@ fn emit_channel(
 ///|
 /// What `__hostCapHelpers.setup` (`js/cap_helpers.js`) installs on
 /// `__host.<ns>` when it materializes: JSON-stringify object arguments of
-/// structured parameters (`wrap`) and the `on<Channel>Event` helpers (`on`).
-/// `None` when the table needs neither.
+/// structured parameters (`wrap`), auto-`JSON.parse` typed structured return
+/// strings (`parse`), and the `on<Channel>Event` helpers (`on`).
+/// `None` when the table needs none of them.
 fn cap_helper_spec_erased(cap : @cap_mount.AnyMountedCap) -> String? {
   let wraps : Array[Json] = []
+  let parses : Array[Json] = []
   for op in cap.ops {
     let idx : Array[Json] = []
     for i, a in op.args {
@@ -414,6 +416,9 @@ fn cap_helper_spec_erased(cap : @cap_mount.AnyMountedCap) -> String? {
     if !idx.is_empty() {
       wraps.push(Json::array([Json::string(op.name), Json::array(idx)]))
     }
+    if !op.hidden && op.ret.is_structured(types=cap.types) {
+      parses.push(Json::string(op.name))
+    }
   }
   let helpers : Array[Json] = cap.events.map(fn(ev) {
     Json::array([
@@ -421,11 +426,15 @@ fn cap_helper_spec_erased(cap : @cap_mount.AnyMountedCap) -> String? {
       Json::string(hermes_event_channel(cap.ns, ev.channel)),
     ])
   })
-  if wraps.is_empty() && helpers.is_empty() {
+  if wraps.is_empty() && parses.is_empty() && helpers.is_empty() {
     return None
   }
   Some(
-    Json::object({ "wrap": Json::array(wraps), "on": Json::array(helpers) }).stringify(),
+    Json::object({
+      "wrap": Json::array(wraps),
+      "parse": Json::array(parses),
+      "on": Json::array(helpers),
+    }).stringify(),
   )
 }
 
