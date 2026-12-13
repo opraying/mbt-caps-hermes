@@ -592,3 +592,214 @@ test "third-party dotted CapTable com.acme.camera_ai supports Record/Bytes ops a
   ignore(caps_eval(g, "globalThis.__offDet(); ''"))
   g.close()
 }
+
+///|
+test "two dotted third-party CapTables with identical channel name stay isolated across frames and reload" {
+  let slot_cam : @cap_mount.CapSlot[HermesCameraAiHost] = @cap_mount.CapSlot::new(
+    "com.acme.cam",
+  )
+  let slot_ml : @cap_mount.CapSlot[HermesCameraAiHost] = @cap_mount.CapSlot::new(
+    "com.foo.ml",
+  )
+  let mk_mount = fn(ns : String) {
+    let table : @cap_table.CapTable[HermesCameraAiHost] = @cap_table.CapTable::new(
+      ns,
+      [],
+      events=[
+        @cap_table.EventSpec::new(
+          "detection",
+          Record([@cap_table.Field::new("label", Str)]),
+          survives_reload=true,
+        ),
+      ],
+    )
+    @cap_mount.CapMount::new(
+      table,
+      make_host=fn() { { model: ns, events: [], } },
+      take_events=fn(h) {
+        let out = h.events.copy()
+        h.events.clear()
+        out
+      },
+      has_pending=fn(h) { !h.events.is_empty() },
+      on_reload=Keep,
+    )
+  }
+  let session = @cap_session.CapSession::memory()
+  assert_true(session.try_mount(slot_cam, mk_mount("com.acme.cam")) is Ok(_))
+  assert_true(session.try_mount(slot_ml, mk_mount("com.foo.ml")) is Ok(_))
+  let exts = extensions_of_session(session)
+  let g = caps_boot(exts)
+  let wire_js =
+    #|(() => {
+    #|  globalThis.__rawCh = [];
+    #|  globalThis.__cam = [];
+    #|  globalThis.__ml = [];
+    #|  globalThis.__hostEvent = (ch, _pl) => globalThis.__rawCh.push(ch);
+    #|  globalThis.__offCam = globalThis.__host["com.acme.cam"].onDetectionEvent((e) => globalThis.__cam.push(e.label));
+    #|  globalThis.__offMl = globalThis.__host["com.foo.ml"].onDetectionEvent((e) => globalThis.__ml.push(e.label));
+    #|})()
+  ignore(caps_eval(g, wire_js))
+  session.host(slot_cam).unwrap().events.push({
+    channel: "detection",
+    payload: Json::object({ "label": Json::string("cam-cat") }),
+  })
+  session.host(slot_ml).unwrap().events.push({
+    channel: "detection",
+    payload: Json::object({ "label": Json::string("ml-dog") }),
+  })
+  caps_step(g, 0.0)
+  assert_eq(caps_eval(g, "globalThis.__cam.join(',')"), "cam-cat")
+  assert_eq(caps_eval(g, "globalThis.__ml.join(',')"), "ml-dog")
+  assert_eq(
+    caps_eval(g, "globalThis.__rawCh.join(',')"),
+    "com.acme.cam::detection,com.foo.ml::detection",
+  )
+
+  // Emit queued events before reload without a listener so HostEventRouter stashes them cleanly.
+  ignore(
+    caps_eval(
+      g, "globalThis.__offCam(); globalThis.__offMl(); delete globalThis.__hostEvent; ''",
+    ),
+  )
+  session.host(slot_cam).unwrap().events.push({
+    channel: "detection",
+    payload: Json::object({ "label": Json::string("cam-stashed") }),
+  })
+  session.host(slot_ml).unwrap().events.push({
+    channel: "detection",
+    payload: Json::object({ "label": Json::string("ml-stashed") }),
+  })
+  caps_step(g, 16.0)
+  caps_reload(
+    g, exts, "globalThis.__cam2 = []; globalThis.__ml2 = []; globalThis.__host['com.acme.cam'].onDetectionEvent((e) => globalThis.__cam2.push(e.label)); globalThis.__host['com.foo.ml'].onDetectionEvent((e) => globalThis.__ml2.push(e.label));",
+  )
+  caps_step(g, 32.0)
+  assert_eq(caps_eval(g, "globalThis.__cam2.join(',')"), "cam-stashed")
+  assert_eq(caps_eval(g, "globalThis.__ml2.join(',')"), "ml-stashed")
+  g.close()
+}
+
+///|
+test "extensions_of_session preserves cold-start MoonBit backlog without reload and across reload without duplication" {
+  let links = @caps_app_links.DeepLinkHost::new()
+  links.push_url("app://cold-no-reload")
+  let session = @cap_session.CapSession::new({
+    ..@caps_bundle.NativeCapBundle::memory(),
+    app_links: links,
+  })
+  let exts = extensions_of_session(session)
+  let g = caps_boot(exts)
+  // Step with neither JS nor MoonBit listener yet: JS router holds JS copy; CapSession holds MoonBit backlog.
+  caps_step(g, 0.0)
+  assert_false(session.has_pending())
+  assert_false(g.has_pending_io())
+
+  // Late MoonBit subscriber mounts WITHOUT reload: must receive cold-start event immediately.
+  let mbt_seen : Array[Json] = []
+  let unsub_mbt = session.subscribe_ns(
+    "appLinks",
+    @caps_app_links.DEEP_LINK_CHANNEL,
+    fn(p) { mbt_seen.push(p) },
+  )
+  assert_eq(mbt_seen.length(), 1)
+  assert_true(mbt_seen[0].stringify().contains("app://cold-no-reload"))
+
+  // Second event while MoonBit subscriber IS active: delivered immediately to MoonBit, held on JS router,
+  // stashed for JS across reload without re-delivering to MoonBit.
+  links.push_url("app://second")
+  caps_step(g, 16.0)
+  assert_eq(mbt_seen.length(), 2)
+  caps_reload(g, exts, deep_link_bus_js)
+  caps_step(g, 32.0)
+  assert_eq(mbt_seen.length(), 2)
+  assert_eq(
+    caps_eval(g, "globalThis.__links.join('|')"),
+    "app://cold-no-reload|app://second",
+  )
+  unsub_mbt()
+  g.close()
+}
+
+///|
+test "CapsExtensionsBundle::new inherits data_dir, fs_root, and fs_disk defaults from CapSession scope with config override" {
+  let mk_recording_disk = fn(writes : Array[String]) -> @caps_fs.FsDiskOps {
+    {
+      ensure_dir: fn(_p) { true },
+      read_all: fn(_p) { Err("not found") },
+      write_all: fn(p, _data) {
+        writes.push(p)
+        Ok(())
+      },
+      stat: fn(_p) { None },
+      list: None,
+      remove: fn(_p, _rec) { Ok(()) },
+      rename: fn(_a, _b) { Ok(()) },
+    }
+  }
+
+  // Case 1: scope provides data_dir, fs_root, fs_disk -> fs writes into fs_root.
+  let writes1 : Array[String] = []
+  let s1 = @cap_session.CapSession::new(
+    @caps_bundle.NativeCapBundle::memory(),
+    scope=@cap_session.SessionScope::new(
+      data_dir="/virtual/app-data",
+      fs_root="/virtual/fs-root",
+      fs_disk=mk_recording_disk(writes1),
+    ),
+  )
+  let bundle1 = CapsExtensionsBundle::new(
+    config=CapsExtensionsConfig::default(session=Some(s1)),
+  )
+  let g1 = caps_boot(bundle1.extensions())
+  assert_eq(
+    caps_eval(g1, "String(__host.fs.write('hello.txt', 'abc', 0))"),
+    "0",
+  )
+  assert_eq(writes1, ["/virtual/fs-root/hello.txt"])
+  g1.close()
+
+  // Case 2: scope provides data_dir + fs_disk (no fs_root) -> fs writes into <data_dir>/fs/...
+  let writes2 : Array[String] = []
+  let s2 = @cap_session.CapSession::new(
+    @caps_bundle.NativeCapBundle::memory(),
+    scope=@cap_session.SessionScope::new(
+      data_dir="/virtual/app-data",
+      fs_disk=mk_recording_disk(writes2),
+    ),
+  )
+  let bundle2 = CapsExtensionsBundle::new(
+    config=CapsExtensionsConfig::default(session=Some(s2)),
+  )
+  let g2 = caps_boot(bundle2.extensions())
+  assert_eq(
+    caps_eval(g2, "String(__host.fs.write('hello.txt', 'abc', 0))"),
+    "0",
+  )
+  assert_eq(writes2, ["/virtual/app-data/fs/hello.txt"])
+  g2.close()
+
+  // Case 3: explicit CapsExtensionsConfig fs_root overrides SessionScope default.
+  let writes3 : Array[String] = []
+  let s3 = @cap_session.CapSession::new(
+    @caps_bundle.NativeCapBundle::memory(),
+    scope=@cap_session.SessionScope::new(
+      data_dir="/virtual/app-data",
+      fs_root="/virtual/fs-root",
+      fs_disk=mk_recording_disk(writes3),
+    ),
+  )
+  let bundle3 = CapsExtensionsBundle::new(
+    config=CapsExtensionsConfig::default(
+      fs_root=Some("/override/fs"),
+      session=Some(s3),
+    ),
+  )
+  let g3 = caps_boot(bundle3.extensions())
+  assert_eq(
+    caps_eval(g3, "String(__host.fs.write('hello.txt', 'abc', 0))"),
+    "0",
+  )
+  assert_eq(writes3, ["/override/fs/hello.txt"])
+  g3.close()
+}

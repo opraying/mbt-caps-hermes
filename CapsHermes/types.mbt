@@ -125,11 +125,35 @@ pub struct CapsExtensionsBundle {
 pub fn CapsExtensionsBundle::new(
   config~ : CapsExtensionsConfig = CapsExtensionsConfig::default(),
 ) -> CapsExtensionsBundle {
-  let eff_bundle = match config.session {
-    Some(s) => s.bundle()
-    None => config.bundle
+  let (eff_bundle, eff_data_dir, eff_fs_root, eff_fs_disk) = match
+    config.session {
+    Some(s) => {
+      let scope = s.scope()
+      (
+        s.bundle(),
+        match config.data_dir {
+          Some(_) => config.data_dir
+          None => scope.data_dir
+        },
+        match config.fs_root {
+          Some(_) => config.fs_root
+          None => scope.fs_root
+        },
+        match config.fs_disk {
+          Some(_) => config.fs_disk
+          None => scope.fs_disk
+        },
+      )
+    }
+    None => (config.bundle, config.data_dir, config.fs_root, config.fs_disk)
   }
-  let eff_config = { ..config, bundle: eff_bundle, }
+  let eff_config = {
+    ..config,
+    bundle: eff_bundle,
+    data_dir: eff_data_dir,
+    fs_root: eff_fs_root,
+    fs_disk: eff_fs_disk,
+  }
   // Share the NativeCapBundle DndHost so host set_dnd_host / push_file_drop
   // and guest `__host.dnd.drainEvents` see the same queue. Do not create a
   // second box here.

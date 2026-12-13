@@ -2,6 +2,20 @@
 /// Generic Hermes mounting of an `opraying/caps` `CapMount`.
 
 ///|
+/// Wire channel name on Hermes `HostEventRouter` / `globalThis.__hostEvent`.
+/// Built-in non-dotted namespaces keep their bare channel name for backwards
+/// compatibility (e.g. `"tray"`, `"deep_link"`), while third-party dotted
+/// namespaces qualify channels as `"<ns>::<channel>"` so two plugins sharing a
+/// short channel name (e.g. `"detection"`) never collide on the JS event bus.
+fn hermes_event_channel(ns : String, channel : String) -> String {
+  if ns.contains(".") {
+    "\{ns}::\{channel}"
+  } else {
+    channel
+  }
+}
+
+///|
 /// Hermes engine extension serving an erased `AnyMountedCap` as `__host.<ns>`.
 pub fn extension_of_erased(
   cap : @cap_mount.AnyMountedCap,
@@ -20,13 +34,20 @@ pub fn extension_of_erased(
       let fresh = events
         .filter(fn(e) { e.channel == channel })
         .map(fn(e) { e.payload })
-      emit_channel(r, cap.event(channel), channel, fresh)
+      emit_channel(
+        r,
+        cap.event(channel),
+        hermes_event_channel(ns, channel),
+        fresh,
+      )
     }
   }
   let pull = fn(r : @extension.HostEventRouter?, channel : String) -> String {
     let items : Array[Json] = []
     if r is Some(r) {
-      items.append(batch_items(r.take_channel(channel)))
+      items.append(
+        batch_items(r.take_channel(hermes_event_channel(ns, channel))),
+      )
     }
     let others : Array[@cap_mount.CapEvent] = []
     for e in (cap.pump)() {
@@ -102,7 +123,10 @@ pub fn extension_of_erased(
     on_reload=fn() {
       for ev in cap.events {
         if ev.survives_reload && router.val is Some(r) {
-          for p in batch_items(r.take_channel(ev.channel)) {
+          for
+            p in batch_items(
+              r.take_channel(hermes_event_channel(ns, ev.channel)),
+            ) {
             stash.push({ channel: ev.channel, payload: p, })
           }
         }
@@ -168,7 +192,10 @@ pub fn extensions_of_session(
 ) -> Array[@extension.EngineExtension] {
   let router : Ref[@extension.HostEventRouter?] = { val: None, }
   let installed : Ref[Bool] = { val: false, }
-  let pushed_without_mbt_sub : Map[String, Bool] = Map([])
+  // Undelivered JS HostEventRouter batches rescued across reloads, kept decoupled
+  // from CapSession's MoonBit channel_backlogs so neither side steals from or
+  // duplicates into the other.
+  let js_stash : Array[(String, String, Json)] = []
   let emit_session_events = fn(
     r : @extension.HostEventRouter,
     events : Array[@cap_session.NamespacedCapEvent],
@@ -189,26 +216,30 @@ pub fn extensions_of_session(
         Some(m) => m.event(ch)
         None => None
       }
-      emit_channel(r, spec, ch, fresh)
-      let drained = session.take_ns_channel(ns, ch)
-      if !drained.is_empty() && !session.has_subscribers(ch) {
-        pushed_without_mbt_sub["\{ns}::\{ch}"] = true
-      } else {
-        pushed_without_mbt_sub.remove("\{ns}::\{ch}")
-      }
+      emit_channel(r, spec, hermes_event_channel(ns, ch), fresh)
     }
   }
   let pull_session = fn(ns : String, channel : String) -> String {
     let items : Array[Json] = []
-    if router.val is Some(r) {
-      items.append(batch_items(r.take_channel(channel)))
+    let remaining_stash : Array[(String, String, Json)] = []
+    for item in js_stash {
+      if item.0 == ns && item.1 == channel {
+        items.push(item.2)
+      } else {
+        remaining_stash.push(item)
+      }
     }
-    items.append(session.take_ns_channel(ns, channel))
+    js_stash.clear()
+    js_stash.append(remaining_stash)
+    if router.val is Some(r) {
+      items.append(
+        batch_items(r.take_channel(hermes_event_channel(ns, channel))),
+      )
+    }
     let others : Array[@cap_session.NamespacedCapEvent] = []
     for ev in session.pump() {
       if ev.ns == ns && ev.channel == channel {
         items.push(ev.payload)
-        ignore(session.take_ns_channel(ns, channel))
       } else {
         others.push(ev)
       }
@@ -229,39 +260,42 @@ pub fn extensions_of_session(
       on_begin_frame=fn() {
         session.poll_tasks()
         guard router.val is Some(r) else { return }
+        if !js_stash.is_empty() {
+          let saved_events : Array[@cap_session.NamespacedCapEvent] = js_stash.map(fn(
+              s,
+            ) {
+              { ns: s.0, channel: s.1, payload: s.2, }
+            },
+          )
+          js_stash.clear()
+          emit_session_events(r, saved_events)
+        }
         let emitted = session.pump()
         if !emitted.is_empty() {
           emit_session_events(r, emitted)
         }
       },
       on_step_frame=fn(_rt) { session.step_frame() },
-      has_pending_io=fn() { session.has_pending() },
+      has_pending_io=fn() { !js_stash.is_empty() || session.has_pending() },
       on_reload=fn() {
         if router.val is Some(r) {
           for m in session.mounts() {
             for ev in m.events {
               if ev.survives_reload {
-                let key = "\{m.ns}::\{ev.channel}"
-                let deliver_to_subs = pushed_without_mbt_sub
-                  .get(key)
-                  .unwrap_or(false)
-                for p in batch_items(r.take_channel(ev.channel)) {
-                  session.stash_reload_event(
-                    m.ns,
-                    ev.channel,
-                    p,
-                    deliver_to_subscribers=deliver_to_subs,
-                  )
+                for
+                  p in batch_items(
+                    r.take_channel(hermes_event_channel(m.ns, ev.channel)),
+                  ) {
+                  js_stash.push((m.ns, ev.channel, p))
                 }
               }
             }
           }
         }
-        pushed_without_mbt_sub.clear()
         session.reload()
       },
       on_destroy=fn() {
-        pushed_without_mbt_sub.clear()
+        js_stash.clear()
         if close_on_destroy && installed.val {
           session.close()
         }
@@ -382,7 +416,10 @@ fn cap_helper_spec_erased(cap : @cap_mount.AnyMountedCap) -> String? {
     }
   }
   let helpers : Array[Json] = cap.events.map(fn(ev) {
-    Json::array([Json::string(ev.helper_name()), Json::string(ev.channel)])
+    Json::array([
+      Json::string(ev.helper_name()),
+      Json::string(hermes_event_channel(cap.ns, ev.channel)),
+    ])
   })
   if wraps.is_empty() && helpers.is_empty() {
     return None
