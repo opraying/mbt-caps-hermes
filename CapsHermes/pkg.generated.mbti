@@ -58,6 +58,8 @@ pub fn intl_extension() -> @HermesExtension.EngineExtension
 
 pub fn io_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
 
+pub fn napi_addon_extension(String, path? : String, init_fn_addr? : UInt64) -> @HermesExtension.EngineExtension
+
 pub fn net_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
 
 pub fn secrets_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension

@@ -73,19 +73,32 @@ pub fn extension_of_erased(
         ns,
         fn() {
           (cap.ensure_live)()
+          let op_to_ord : Map[String, Int32] = Map([])
+          for i, name in cap.op_names() {
+            op_to_ord[name] = i
+          }
+          let poll_channels : Map[Int32, String] = Map([])
+          for ev in cap.events {
+            if ev.poll_op is Some(pop) && op_to_ord.get(pop) is Some(ord) {
+              poll_channels[ord] = ev.channel
+            }
+          }
           let svc = @HostSession.CapService::system(ns, cap.op_names(), fn(
             op,
             args,
             _ctx,
           ) {
-            for ev in cap.events {
-              if ev.poll_op == Some(op) {
-                return Ok(Str(pull(router.val, ev.channel)))
+            match op_to_ord.get(op) {
+              Some(ord) => {
+                if poll_channels.get(ord) is Some(ch) {
+                  return Ok(Str(pull(router.val, ch)))
+                }
+                match (cap.dispatch_ordinal)(ord, args) {
+                  Ok(ret) => Ok(ret)
+                  Err(e) => Err(e.to_string())
+                }
               }
-            }
-            match (cap.dispatch)(op, args) {
-              Ok(ret) => Ok(ret)
-              Err(e) => Err(e.to_string())
+              None => Err("unsupported op: \{ns}.\{op}")
             }
           })
           (svc, None)
@@ -314,19 +327,32 @@ pub fn extensions_of_session(
           ns,
           fn() {
             (m.ensure_live)()
+            let op_to_ord : Map[String, Int32] = Map([])
+            for i, name in m.op_names() {
+              op_to_ord[name] = i
+            }
+            let poll_channels : Map[Int32, String] = Map([])
+            for ev in m.events {
+              if ev.poll_op is Some(pop) && op_to_ord.get(pop) is Some(ord) {
+                poll_channels[ord] = ev.channel
+              }
+            }
             let svc = @HostSession.CapService::system(ns, m.op_names(), fn(
               op,
               args,
               _ctx,
             ) {
-              for ev in m.events {
-                if ev.poll_op == Some(op) {
-                  return Ok(Str(pull_session(ns, ev.channel)))
+              match op_to_ord.get(op) {
+                Some(ord) => {
+                  if poll_channels.get(ord) is Some(ch) {
+                    return Ok(Str(pull_session(ns, ch)))
+                  }
+                  match session.dispatch_ordinal(ns, ord, args) {
+                    Ok(ret) => Ok(ret)
+                    Err(e) => Err(e.to_string())
+                  }
                 }
-              }
-              match session.dispatch(ns, op, args) {
-                Ok(ret) => Ok(ret)
-                Err(e) => Err(e.to_string())
+                None => Err("unsupported op: \{ns}.\{op}")
               }
             })
             (svc, None)
@@ -469,4 +495,30 @@ fn install_cap_helpers(
   let setup = helpers.get("setup")
   defer release_val_quiet(setup)
   setup.call_void_str_2(ns, spec)
+}
+
+///|
+/// Register a dynamic `.node` addon (`path`) or static AOT N-API module
+/// (`init_fn_addr`) for `requireNativeModule(name)` on `HostSession`
+/// (automatically preserved across `Session::reload`).
+pub fn napi_addon_extension(
+  name : String,
+  path? : String,
+  init_fn_addr? : UInt64,
+) -> @extension.EngineExtension {
+  @extension.EngineExtension::new("napi:\{name}", install=fn(session, _ctx) {
+    match (init_fn_addr, path) {
+      (Some(addr), _) =>
+        session.register_napi_module(name, addr) catch {
+          e => return Err("register napi module \{name} failed: \{e}")
+        }
+      (None, Some(p)) =>
+        session.register_napi_addon(name, p) catch {
+          e => return Err("register napi addon \{name} failed: \{e}")
+        }
+      (None, None) =>
+        return Err("napi addon \{name}: missing path or init_fn_addr")
+    }
+    Ok(())
+  })
 }

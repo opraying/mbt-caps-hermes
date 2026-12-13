@@ -50,8 +50,7 @@
     wrapped.__raw = f.__raw || f;
     ns[name] = wrapped;
   }
-  function on(channel, cb) {
-    if (typeof cb !== "function") throw new TypeError("listener must be a function");
+  function attachBus(channel, subscriber) {
     const bus = g.__hostEventSubs || (g.__hostEventSubs = { channels: new Map(), prev: undefined, fn: undefined, busy: false });
     if (g.__hostEvent !== bus.fn || !bus.fn) {
       bus.prev = typeof g.__hostEvent === "function" ? g.__hostEvent : undefined;
@@ -66,13 +65,22 @@
     }
     let set = bus.channels.get(channel);
     if (!set) bus.channels.set(channel, (set = new Set()));
-    const fn = (payload) => {
+    set.add(subscriber);
+    return () => { set.delete(subscriber); };
+  }
+  function on(channel, cb) {
+    if (typeof cb !== "function") throw new TypeError("listener must be a function");
+    return attachBus(channel, (payload) => {
       let items;
       try { items = JSON.parse(payload); } catch (_) { return; }
       for (const item of Array.isArray(items) ? items : [items]) cb(item);
-    };
-    set.add(fn);
-    return () => { set.delete(fn); };
+    });
+  }
+  function onRawBatch(channel, cb) {
+    if (typeof cb !== "function") throw new TypeError("listener must be a function");
+    return attachBus(channel, (payload) => {
+      cb(typeof payload === "string" ? payload : JSON.stringify(payload));
+    });
   }
   function setup(nsName, specJson) {
     const ns = g.__host && g.__host[nsName];
@@ -83,7 +91,9 @@
     if (spec.opt) spec.opt.forEach((o) => optRet(ns, o));
     if (spec.on) spec.on.forEach((e) => {
       const channel = e[1];
-      ns[e[0]] = (cb) => on(channel, cb);
+      const fn = (cb) => on(channel, cb);
+      fn.__rawBatch = (cb) => onRawBatch(channel, cb);
+      ns[e[0]] = fn;
     });
   }
   const helpers = Object.freeze({ setup: setup });

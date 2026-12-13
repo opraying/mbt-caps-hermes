@@ -80,10 +80,16 @@ pub fn CapsExtensionsConfig::default(
   window_configure~ : ((String) -> Unit)? = None,
   ecosystem_dispatcher~ : ((String, String, String) -> String)? = None,
   session~ : @cap_session.CapSession? = None,
-  monotonic_nanos~ : () -> Int64 = fn() {
-    @env.now().reinterpret_as_int64() * 1_000_000L
-  },
+  monotonic_nanos? : () -> Int64,
 ) -> CapsExtensionsConfig {
+  let eff_monotonic_nanos = match monotonic_nanos {
+    Some(f) => f
+    None =>
+      match session {
+        Some(s) => s.scope().monotonic_nanos
+        None => fn() { @env.now().reinterpret_as_int64() * 1_000_000L }
+      }
+  }
   {
     bundle,
     preludes,
@@ -109,7 +115,7 @@ pub fn CapsExtensionsConfig::default(
     window_configure,
     ecosystem_dispatcher,
     session,
-    monotonic_nanos,
+    monotonic_nanos: eff_monotonic_nanos,
   }
 }
 
@@ -125,10 +131,22 @@ pub struct CapsExtensionsBundle {
 pub fn CapsExtensionsBundle::new(
   config~ : CapsExtensionsConfig = CapsExtensionsConfig::default(),
 ) -> CapsExtensionsBundle {
-  let (eff_bundle, eff_data_dir, eff_fs_root, eff_fs_disk) = match
-    config.session {
+  let (
+    eff_bundle,
+    eff_data_dir,
+    eff_fs_root,
+    eff_fs_disk,
+    eff_win_set_title,
+    eff_win_start_drag,
+    eff_win_minimize,
+    eff_win_toggle_max,
+    eff_win_close,
+    eff_win_resize,
+    eff_win_configure,
+  ) = match config.session {
     Some(s) => {
       let scope = s.scope()
+      let pw = scope.primary_window
       (
         s.bundle(),
         match config.data_dir {
@@ -143,9 +161,50 @@ pub fn CapsExtensionsBundle::new(
           Some(_) => config.fs_disk
           None => scope.fs_disk
         },
+        match config.window_set_title {
+          Some(_) => config.window_set_title
+          None => pw.map(fn(w) { w.set_title })
+        },
+        match config.window_start_drag {
+          Some(_) => config.window_start_drag
+          None => pw.map(fn(w) { w.start_drag })
+        },
+        match config.window_minimize {
+          Some(_) => config.window_minimize
+          None => pw.map(fn(w) { w.minimize })
+        },
+        match config.window_toggle_maximize {
+          Some(_) => config.window_toggle_maximize
+          None => pw.map(fn(w) { w.toggle_maximize })
+        },
+        match config.window_close {
+          Some(_) => config.window_close
+          None => pw.map(fn(w) { w.close })
+        },
+        match config.window_resize {
+          Some(_) => config.window_resize
+          None => pw.map(fn(w) { w.resize })
+        },
+        match config.window_configure {
+          Some(_) => config.window_configure
+          None => pw.map(fn(w) { w.configure_chrome })
+        },
       )
     }
-    None => (config.bundle, config.data_dir, config.fs_root, config.fs_disk)
+    None =>
+      (
+        config.bundle,
+        config.data_dir,
+        config.fs_root,
+        config.fs_disk,
+        config.window_set_title,
+        config.window_start_drag,
+        config.window_minimize,
+        config.window_toggle_maximize,
+        config.window_close,
+        config.window_resize,
+        config.window_configure,
+      )
   }
   let eff_config = {
     ..config,
@@ -153,6 +212,13 @@ pub fn CapsExtensionsBundle::new(
     data_dir: eff_data_dir,
     fs_root: eff_fs_root,
     fs_disk: eff_fs_disk,
+    window_set_title: eff_win_set_title,
+    window_start_drag: eff_win_start_drag,
+    window_minimize: eff_win_minimize,
+    window_toggle_maximize: eff_win_toggle_max,
+    window_close: eff_win_close,
+    window_resize: eff_win_resize,
+    window_configure: eff_win_configure,
   }
   // Share the NativeCapBundle DndHost so host set_dnd_host / push_file_drop
   // and guest `__host.dnd.drainEvents` see the same queue. Do not create a
@@ -204,16 +270,11 @@ pub fn CapsExtensionsBundle::new(
     ecosystem_caps_extension(eff_config),
     sys_extension(eff_config),
   ]
-  match config.session {
-    Some(cap_session) => extensions.append(extensions_of_session(cap_session))
-    None => {
-      extensions.push(tray_extension(tray_driver=Some(eff_config.bundle.tray)))
-      extensions.push(
-        hotkeys_extension(hotkey_driver=Some(eff_config.bundle.hotkeys)),
-      )
-      extensions.push(app_links_extension(eff_config.bundle.app_links))
-    }
+  let cap_session = match config.session {
+    Some(s) => s
+    None => @cap_session.CapSession::new(eff_config.bundle)
   }
+  extensions.append(extensions_of_session(cap_session))
   { extensions, dnd_box, }
 }
 

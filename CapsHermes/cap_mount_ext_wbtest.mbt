@@ -923,3 +923,83 @@ test "cap_helpers auto-JSON.parse composes with wrap for structured Record/List/
   assert_eq(out, "PARSE_OK")
   g.close()
 }
+
+///|
+test "extensions_of_session __rawBatch forwards raw JSON batches without JS parse/stringify churn" {
+  let td = @caps_tray.MemoryTrayDriver::new()
+  let session = @cap_session.CapSession::new({
+    ..@caps_bundle.NativeCapBundle::memory(),
+    tray: td,
+  })
+  let g = caps_boot(extensions_of_session(session))
+  ignore(
+    caps_eval(
+      g,
+      (
+        #|(() => {
+        #|  globalThis.__rawBatches = [];
+        #|  const t = __host.tray;
+        #|  t.create("rb", "RawBatch");
+        #|  t.setMenu("rb", [{ id: "hit", label: "Hit" }]);
+        #|  t.onTrayEvent.__rawBatch((raw) => globalThis.__rawBatches.push(raw));
+        #|})()
+      ),
+    ),
+  )
+  let nid = session.host(@cap_session.tray_slot).unwrap().native_id("rb")
+  assert_true(td.simulate_item_click(nid, "hit"))
+  caps_step(g, 16.0)
+  let raw = caps_eval(g, "globalThis.__rawBatches[0]")
+  assert_true(raw.has_prefix("["))
+  assert_true(raw.contains("\"itemId\":\"hit\""))
+  g.close()
+}
+
+///|
+test "CapsExtensionsBundle inherits PrimaryWindowHooks and monotonic_nanos from SessionScope and napi_addon_extension validates args" {
+  let titles : Array[String] = []
+  let now_calls = Ref(0L)
+  let scope = @cap_session.SessionScope::new(
+    primary_window={
+      ..@cap_session.PrimaryWindowHooks::noop(),
+      set_title: fn(t) { titles.push(t) },
+    },
+    monotonic_nanos=fn() {
+      now_calls.val += 1L
+      5_000_000L * now_calls.val
+    },
+  )
+  let cap_session = @cap_session.CapSession::new(
+    @caps_bundle.NativeCapBundle::memory(),
+    scope~,
+  )
+  let cfg = CapsExtensionsConfig::default(session=Some(cap_session))
+  let g = caps_boot(build_caps_extensions(config=cfg))
+  ignore(
+    caps_eval(
+      g,
+      (
+        #|(() => {
+        #|  __host.window.setTitle("InheritedTitle");
+        #|  return String(__host.sys.monotonicNanos());
+        #|})()
+      ),
+    ),
+  )
+  assert_eq(titles, ["InheritedTitle"])
+  assert_true(now_calls.val >= 2L)
+  g.close()
+
+  let bad_ext = napi_addon_extension("broken_addon")
+  let vm = @HostSession.Session::new() catch { e => abort("\{e}") }
+  let host_events = @extension.HostEventRouter::new()
+  let res = (bad_ext.install)(vm, {
+    scale: 1.0,
+    app_id: "test",
+    cpu_count: fn() { 1 },
+    device: None,
+    host_events,
+  })
+  assert_true(res is Err(_))
+  vm.close()
+}
