@@ -406,6 +406,7 @@ fn emit_channel(
 fn cap_helper_spec_erased(cap : @cap_mount.AnyMountedCap) -> String? {
   let wraps : Array[Json] = []
   let parses : Array[Json] = []
+  let opts : Array[Json] = []
   for op in cap.ops {
     let idx : Array[Json] = []
     for i, a in op.args {
@@ -416,8 +417,10 @@ fn cap_helper_spec_erased(cap : @cap_mount.AnyMountedCap) -> String? {
     if !idx.is_empty() {
       wraps.push(Json::array([Json::string(op.name), Json::array(idx)]))
     }
-    if !op.hidden && op.ret.is_structured(types=cap.types) {
+    if op.ret.is_structured(types=cap.types) {
       parses.push(Json::string(op.name))
+    } else if op.ret.is_opt(types=cap.types) {
+      opts.push(Json::string(op.name))
     }
   }
   let helpers : Array[Json] = cap.events.map(fn(ev) {
@@ -426,13 +429,17 @@ fn cap_helper_spec_erased(cap : @cap_mount.AnyMountedCap) -> String? {
       Json::string(hermes_event_channel(cap.ns, ev.channel)),
     ])
   })
-  if wraps.is_empty() && parses.is_empty() && helpers.is_empty() {
+  if wraps.is_empty() &&
+    parses.is_empty() &&
+    opts.is_empty() &&
+    helpers.is_empty() {
     return None
   }
   Some(
     Json::object({
       "wrap": Json::array(wraps),
       "parse": Json::array(parses),
+      "opt": Json::array(opts),
       "on": Json::array(helpers),
     }).stringify(),
   )

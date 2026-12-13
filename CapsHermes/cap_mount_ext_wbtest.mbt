@@ -860,6 +860,26 @@ test "cap_helpers auto-JSON.parse composes with wrap for structured Record/List/
       @cap_table.OpSpec::new("rawJson", ret=Json, fn(_h, _args) {
         Ok(Str("{\"raw\":1}"))
       }),
+      @cap_table.OpSpec::new("optNote", args=[("hit", Bool)], ret=Opt(Str), fn(
+        _h,
+        args,
+      ) {
+        match args.get(0) {
+          Some(Bool(true)) => Ok(Str("note"))
+          _ => Ok(Undef)
+        }
+      }),
+      @cap_table.OpSpec::new(
+        "bigTrack",
+        args=[("cfg", Record([@cap_table.Field::new("model", Str)]))],
+        ret=Record([@cap_table.Field::new("id", Int)]),
+        fn(_h, _args) { Ok(Str("{\"id\":9007199254740993}")) },
+      ),
+      @cap_table.OpSpec::new(
+        "emptyStruct",
+        ret=Record([@cap_table.Field::new("ok", Bool)]),
+        fn(_h, _args) { Ok(Str("")) },
+      ),
     ],
   )
   let session = @cap_session.CapSession::memory()
@@ -879,12 +899,23 @@ test "cap_helpers auto-JSON.parse composes with wrap for structured Record/List/
       #|  const l = c.listDet();
       #|  const h1 = c.maybeDet(true);
       #|  const h0 = c.maybeDet(false);
+      #|  const n1 = c.optNote(true);
+      #|  const n0 = c.optNote(false);
       #|  const r = c.rawJson();
+      #|  const rawBig = c.bigTrack.__raw({ model: "yolo" });
       #|  if (typeof a !== "object" || a.model !== "yolo" || a.ok !== true) return "bad-analyze";
       #|  if (!Array.isArray(l) || l.length !== 2 || l[1].label !== "dog") return "bad-list";
       #|  if (typeof h1 !== "object" || h1.label !== "fox") return "bad-opt-some";
-      #|  if (h0 !== undefined && h0 !== null) return "bad-opt-none:" + typeof h0;
+      #|  if (h0 !== null) return "bad-opt-none:" + String(h0);
+      #|  if (n1 !== "note" || n0 !== null) return "bad-opt-scalar:" + String(n0);
       #|  if (typeof r !== "string" || r !== '{"raw":1}') return "bad-raw:" + typeof r;
+      #|  if (rawBig !== '{"id":9007199254740993}') return "bad-raw-big:" + String(rawBig);
+      #|  try {
+      #|    c.emptyStruct();
+      #|    return "bad-empty-no-throw";
+      #|  } catch (e) {
+      #|    if (!String(e.message).includes("invalid empty JSON return")) return "bad-empty-msg:" + e.message;
+      #|  }
       #|  return "PARSE_OK";
       #|})()
     ),

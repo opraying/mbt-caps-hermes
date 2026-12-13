@@ -28,10 +28,27 @@
   function parseRet(ns, name) {
     const f = ns[name];
     if (typeof f !== "function") return;
-    ns[name] = function (...a) {
+    const wrapped = function (...a) {
       const r = f.apply(this, a);
-      return typeof r === "string" ? JSON.parse(r) : r;
+      if (r === undefined || r === null) return null;
+      if (typeof r === "string") {
+        if (r === "") throw new Error("invalid empty JSON return from " + name);
+        return JSON.parse(r);
+      }
+      return r;
     };
+    wrapped.__raw = f;
+    ns[name] = wrapped;
+  }
+  function optRet(ns, name) {
+    const f = ns[name];
+    if (typeof f !== "function") return;
+    const wrapped = function (...a) {
+      const r = f.apply(this, a);
+      return r === undefined ? null : r;
+    };
+    wrapped.__raw = f.__raw || f;
+    ns[name] = wrapped;
   }
   function on(channel, cb) {
     if (typeof cb !== "function") throw new TypeError("listener must be a function");
@@ -63,6 +80,7 @@
     const spec = JSON.parse(specJson);
     if (spec.wrap) spec.wrap.forEach((w) => wrap(ns, w[0], w[1]));
     if (spec.parse) spec.parse.forEach((p) => parseRet(ns, p));
+    if (spec.opt) spec.opt.forEach((o) => optRet(ns, o));
     if (spec.on) spec.on.forEach((e) => {
       const channel = e[1];
       ns[e[0]] = (cb) => on(channel, cb);
