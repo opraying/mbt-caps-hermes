@@ -483,3 +483,112 @@ test "Mode 2 survives_reload delivers to late-mounted MoonBit subscriber without
   unsub_late()
   g.close()
 }
+
+///|
+priv struct HermesCameraAiHost {
+  mut model : String
+  events : Array[@cap_mount.CapEvent]
+}
+
+///|
+test "third-party dotted CapTable com.acme.camera_ai supports Record/Bytes ops and survives reload in Hermes" {
+  let slot : @cap_mount.CapSlot[HermesCameraAiHost] = @cap_mount.CapSlot::new(
+    "com.acme.camera_ai",
+  )
+  let table : @cap_table.CapTable[HermesCameraAiHost] = @cap_table.CapTable::new(
+    "com.acme.camera_ai",
+    [
+      @cap_table.OpSpec::new(
+        "configure",
+        args=[("cfg", Record([@cap_table.Field::new("model", Str)]))],
+        ret=Bool,
+        fn(h, args) {
+          match @cap_table.arg_json(args, 0) {
+            Object(obj) =>
+              match obj.get("model") {
+                Some(String(m)) => h.model = m
+                _ => ()
+              }
+            _ => ()
+          }
+          Ok(Bool(true))
+        },
+      ),
+      @cap_table.OpSpec::new("detectFrame", args=[("frame", Bytes)], ret=Str, fn(
+        h,
+        args,
+      ) {
+        let len = match args.get(0) {
+          Some(Bytes(b)) => b.length()
+          _ => 0
+        }
+        Ok(
+          Str(
+            Json::object({
+              "model": Json::string(h.model),
+              "bytes": Json::number(len.to_double()),
+            }).stringify(),
+          ),
+        )
+      }),
+    ],
+    events=[
+      @cap_table.EventSpec::new(
+        "detection",
+        Record([@cap_table.Field::new("label", Str)]),
+        survives_reload=true,
+      ),
+    ],
+  )
+  let mount = @cap_mount.CapMount::new(
+    table,
+    make_host=fn() { { model: "default", events: [], } },
+    take_events=fn(h) {
+      let out = h.events.copy()
+      h.events.clear()
+      out
+    },
+    has_pending=fn(h) { !h.events.is_empty() },
+    on_reload=Keep,
+  )
+  let session = @cap_session.CapSession::memory()
+  assert_true(session.try_mount(slot, mount) is Ok(_))
+  let exts = extensions_of_session(session)
+  let g = caps_boot(exts)
+
+  let js_res = caps_eval(
+    g,
+    (
+      #|(() => {
+      #|  const c = globalThis.__host["com.acme.camera_ai"];
+      #|  const ok = c.configure({ model: "yolo-v8" });
+      #|  const det = c.detectFrame(new Uint8Array([1, 2, 3]));
+      #|  return JSON.stringify({ ok, det: JSON.parse(det) });
+      #|})()
+    ),
+  )
+  assert_eq(js_res, "{\"ok\":true,\"det\":{\"model\":\"yolo-v8\",\"bytes\":3}}")
+
+  // Emit an event before any listener attaches -> survives guest reload and reaches late listener.
+  session.host(slot).unwrap().events.push({
+    channel: "detection",
+    payload: Json::object({ "label": Json::string("person") }),
+  })
+  caps_step(g, 0.0)
+  caps_reload(g, exts, "1;")
+  let sub_res = caps_eval(
+    g,
+    (
+      #|(() => {
+      #|  globalThis.__detSeen = [];
+      #|  globalThis.__offDet = globalThis.__host["com.acme.camera_ai"].onDetectionEvent((e) => globalThis.__detSeen.push(e.label));
+      #|  return typeof globalThis.__offDet;
+      #|})()
+    ),
+  )
+  assert_eq(sub_res, "function")
+  caps_step(g, 16.0)
+  assert_eq(caps_eval(g, "globalThis.__detSeen.join(',')"), "person")
+  ignore(caps_eval(g, "globalThis.__offDet(); ''"))
+  g.close()
+}
