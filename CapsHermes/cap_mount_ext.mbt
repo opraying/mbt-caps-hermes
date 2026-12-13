@@ -108,7 +108,6 @@ pub fn extension_of_erased(
         }
       }
       if manage_lifecycle {
-        (cap.reload)()
         if (cap.is_live)() {
           for e in (cap.take_events)() {
             if cap.event(e.channel) is Some(ev) && ev.survives_reload {
@@ -116,6 +115,7 @@ pub fn extension_of_erased(
             }
           }
         }
+        (cap.reload)()
       }
     },
     on_destroy=fn() {
@@ -159,24 +159,144 @@ pub fn[H] extension_of(
 
 ///|
 /// Mount an entire `@cap_session.CapSession` onto Hermes: one lifecycle
-/// coordinator (`poll_tasks`, `step_frame`, `reload`, `close`) plus one
-/// `__host.<ns>` lazy extension per mounted capability.
+/// coordinator (`poll_tasks`, `pump`, `step_frame`, `reload`, `close`) plus
+/// one `__host.<ns>` lazy extension per mounted capability sharing the exact
+/// same `CapSession` event/dispatch pipeline (safe for Mode 2 MoonBit+JS).
 pub fn extensions_of_session(
   session : @cap_session.CapSession,
 ) -> Array[@extension.EngineExtension] {
+  let router : Ref[@extension.HostEventRouter?] = { val: None, }
+  let router_stash : Array[@cap_session.NamespacedCapEvent] = []
+  let emit_session_events = fn(
+    r : @extension.HostEventRouter,
+    events : Array[@cap_session.NamespacedCapEvent],
+  ) {
+    let seen : Array[(String, String)] = []
+    for e in events {
+      let pair = (e.ns, e.channel)
+      if !seen.contains(pair) {
+        seen.push(pair)
+      }
+    }
+    for pair in seen {
+      let (ns, ch) = pair
+      let fresh = events
+        .filter(fn(e) { e.ns == ns && e.channel == ch })
+        .map(fn(e) { e.payload })
+      let spec = match session.mount_by_ns(ns) {
+        Some(m) => m.event(ch)
+        None => None
+      }
+      emit_channel(r, spec, ch, fresh)
+      ignore(session.take_channel(ch))
+    }
+  }
+  let pull_session = fn(ns : String, channel : String) -> String {
+    let items : Array[Json] = []
+    if router.val is Some(r) {
+      items.append(batch_items(r.take_channel(channel)))
+    }
+    items.append(session.take_channel(channel))
+    let others : Array[@cap_session.NamespacedCapEvent] = []
+    for ev in session.pump() {
+      if ev.ns == ns && ev.channel == channel {
+        items.push(ev.payload)
+        ignore(session.take_channel(channel))
+      } else {
+        others.push(ev)
+      }
+    }
+    if router.val is Some(r) && !others.is_empty() {
+      emit_session_events(r, others)
+    }
+    Json::array(items).stringify()
+  }
   let out : Array[@extension.EngineExtension] = [
     @extension.EngineExtension::new(
       "__caps_session_lifecycle",
-      install=fn(_vm, _ctx) { Ok(()) },
-      on_begin_frame=fn() { session.poll_tasks() },
+      install=fn(_vm, ctx) {
+        router.val = Some(ctx.host_events)
+        Ok(())
+      },
+      on_begin_frame=fn() {
+        session.poll_tasks()
+        guard router.val is Some(r) else { return }
+        if !router_stash.is_empty() {
+          let saved = router_stash.copy()
+          router_stash.clear()
+          emit_session_events(r, saved)
+        }
+        let emitted = session.pump()
+        if !emitted.is_empty() {
+          emit_session_events(r, emitted)
+        }
+      },
       on_step_frame=fn(_rt) { session.step_frame() },
-      has_pending_io=fn() { session.has_pending() },
-      on_reload=fn() { session.reload() },
-      on_destroy=fn() { session.close() },
+      has_pending_io=fn() { !router_stash.is_empty() || session.has_pending() },
+      on_reload=fn() {
+        if router.val is Some(r) {
+          for m in session.mounts() {
+            for ev in m.events {
+              if ev.survives_reload {
+                for p in batch_items(r.take_channel(ev.channel)) {
+                  router_stash.push({
+                    ns: m.ns,
+                    channel: ev.channel,
+                    payload: p,
+                  })
+                }
+              }
+            }
+          }
+        }
+        session.reload()
+      },
+      on_destroy=fn() {
+        router_stash.clear()
+        session.close()
+      },
     ),
   ]
   for m in session.mounts() {
-    out.push(extension_of_erased(m, manage_lifecycle=false))
+    let ns = m.ns
+    let helper_spec = cap_helper_spec_erased(m)
+    out.push(
+      @extension.EngineExtension::new(ns, install=fn(vm, _ctx) {
+        if m.eager {
+          (m.ensure_live)()
+        }
+        vm.install_lazy_cap(
+          ns,
+          fn() {
+            (m.ensure_live)()
+            let svc = @HostSession.CapService::system(ns, m.op_names(), fn(
+              op,
+              args,
+              _ctx,
+            ) {
+              for ev in m.events {
+                if ev.poll_op == Some(op) {
+                  return Ok(Str(pull_session(ns, ev.channel)))
+                }
+              }
+              match session.dispatch(ns, op, args) {
+                Ok(ret) => Ok(ret)
+                Err(e) => Err(e.to_string())
+              }
+            })
+            (svc, None)
+          },
+          setup_fn?=helper_spec.map(fn(spec) {
+            fn(rt : @HermesRuntime.Runtime) raise {
+              install_cap_helpers(rt, ns, spec)
+            }
+          }),
+        ) catch {
+          e => return Err("install \{ns} cap failed: \{e}")
+        }
+        Ok(())
+      }),
+    )
   }
   out
 }

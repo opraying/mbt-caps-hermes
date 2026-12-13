@@ -234,3 +234,70 @@ test "extensions_of_session shares one live custom CapSession across Hermes JS a
   assert_true(session.is_closed())
   assert_true(host.closed)
 }
+
+///|
+test "extensions_of_session: reload preserves survives_reload appLinks without busy-spin" {
+  let links = @caps_app_links.DeepLinkHost::new()
+  links.push_url("app://launch")
+  let session = @cap_session.CapSession::new({
+    ..@caps_bundle.NativeCapBundle::memory(),
+    app_links: links,
+  })
+  let exts = extensions_of_session(session)
+  let g = caps_boot(exts)
+  // Step once with no JS listener yet so event sits in HostEventRouter.
+  caps_step(g, 0.0)
+  // Push a second URL right before reload without stepping yet (rescued from live take_events).
+  links.push_url("app://pre-reload")
+  caps_reload(g, exts, deep_link_bus_js)
+  // During reload before next frame, AppLinksSession is detached -> pushed URL stays buffered.
+  links.push_url("app://during-reload")
+  assert_eq(links.unheard_count(), 1)
+  caps_step(g, 16.0)
+  assert_eq(links.unheard_count(), 0)
+  assert_eq(
+    caps_eval(g, "globalThis.__links.join('|')"),
+    "app://launch|app://pre-reload|app://during-reload",
+  )
+  assert_false(session.has_pending())
+  assert_false(g.has_pending_io())
+  g.close()
+}
+
+///|
+test "extensions_of_session: Mode 2 JS and MoonBit subscribe both receive tray events without stealing" {
+  let td = @caps_tray.MemoryTrayDriver::new()
+  let session = @cap_session.CapSession::new({
+    ..@caps_bundle.NativeCapBundle::memory(),
+    tray: td,
+  })
+  let mbt_seen : Array[String] = []
+  let unsub = session.subscribe(@caps_tray.TRAY_CHANNEL, fn(pl) {
+    mbt_seen.push(pl.stringify())
+  })
+  let exts = extensions_of_session(session)
+  let g = caps_boot(exts)
+  ignore(
+    caps_eval(
+      g,
+      (
+        #|(() => {
+        #|  globalThis.__jsTray = [];
+        #|  const t = __host.tray;
+        #|  t.create("m2", "Mode2");
+        #|  t.setMenu("m2", [{ id: "go", label: "Go" }]);
+        #|  t.onTrayEvent((e) => globalThis.__jsTray.push(e.trayId + ":" + e.itemId));
+        #|})()
+      ),
+    ),
+  )
+  let native_id = session.host(@cap_session.tray_slot).unwrap().native_id("m2")
+  assert_true(td.simulate_item_click(native_id, "go"))
+  caps_step(g, 16.0)
+  assert_eq(caps_eval(g, "globalThis.__jsTray.join(',')"), "m2:go")
+  assert_eq(mbt_seen.length(), 1)
+  assert_true(mbt_seen[0].contains("\"itemId\":\"go\""))
+  assert_false(session.has_pending())
+  unsub()
+  g.close()
+}
