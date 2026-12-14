@@ -2,7 +2,7 @@
 fn tray_only(
   td : @caps_tray.MemoryTrayDriver,
 ) -> @guest_session.GuestSession[Int32] raise Error {
-  caps_boot([tray_extension(tray_driver=Some(td))])
+  caps_boot([extension_of(@caps_tray.tray_cap_mount(driver=Some(td)))])
 }
 
 ///|
@@ -79,8 +79,8 @@ test "extension_of: two sessions share a driver without id collisions" {
 ///|
 test "hotkeys_extension: two sessions share a driver; unregisterAll and reload stay per session" {
   let hd = @caps_hotkeys.MemoryHotkeyDriver::new()
-  let a = caps_boot([hotkeys_extension(hotkey_driver=Some(hd))])
-  let b = caps_boot([hotkeys_extension(hotkey_driver=Some(hd))])
+  let a = caps_boot([extension_of(@caps_hotkeys.hotkeys_cap_mount(driver=Some(hd)))])
+  let b = caps_boot([extension_of(@caps_hotkeys.hotkeys_cap_mount(driver=Some(hd)))])
   assert_eq(caps_eval(a, "__host.hotkeys.register('main', 'Ctrl+1')"), "Ctrl+1")
   assert_eq(caps_eval(b, "__host.hotkeys.register('main', 'Ctrl+2')"), "Ctrl+2")
   assert_eq(caps_eval(b, "__host.hotkeys.register('b2', 'Ctrl+3')"), "Ctrl+3")
@@ -152,7 +152,7 @@ test "lean: tray helpers, object setMenu and onTrayEvent from a bytecode guest" 
       BytecodeView(lean_tray_guest_hbc[:], source_url="test://lean_tray.js"),
       config=@guest_session.GuestConfig::new(
         app_id="caps-lean",
-        extensions=[tray_extension(tray_driver=Some(td))],
+        extensions=[extension_of(@caps_tray.tray_cap_mount(driver=Some(td)))],
         realm_floor=None,
       ),
     ) {
@@ -303,7 +303,7 @@ test "extensions_of_session: Mode 2 JS and MoonBit subscribe both receive tray e
 }
 
 ///|
-test "build_caps_extensions with session routes built-in and custom CapMount through CapSession without duplicate namespaces" {
+test "extensions_of_session routes built-in and custom CapMount through CapSession without duplicate namespaces" {
   let td = @caps_tray.MemoryTrayDriver::new()
   let links = @caps_app_links.DeepLinkHost::new()
   links.push_url("holt://via-session")
@@ -333,9 +333,7 @@ test "build_caps_extensions with session routes built-in and custom CapMount thr
       destroy=fn(h) { h.closed = true },
     ),
   )
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(session=Some(cap_session)),
-  )
+  let exts = extensions_of_session(cap_session)
   let g = caps_boot(exts)
   // Step once with JS deep-link listener + tray + custom counter + non-CapMount clipboard/sys.
   assert_eq(
@@ -393,16 +391,8 @@ test "two session-scoped Hermes bundles isolate secondary windows, notifications
   }
   let s1 = @cap_session.CapSession::new(shared_bundle)
   let s2 = @cap_session.CapSession::new(shared_bundle)
-  let g1 = caps_boot(
-    build_caps_extensions(
-      config=CapsExtensionsConfig::default(session=Some(s1)),
-    ),
-  )
-  let g2 = caps_boot(
-    build_caps_extensions(
-      config=CapsExtensionsConfig::default(session=Some(s2)),
-    ),
-  )
+  let g1 = caps_boot(extensions_of_session(s1))
+  let g2 = caps_boot(extensions_of_session(s2))
   assert_eq(
     caps_eval(
       g1,
@@ -722,11 +712,12 @@ test "extensions_of_session preserves cold-start MoonBit backlog without reload 
 }
 
 ///|
-test "CapsExtensionsBundle::new inherits data_dir, fs_root, and fs_disk defaults from CapSession scope with config override" {
+test "extensions_of_session inherits data_dir, fs_root, and fs_disk defaults from CapSession scope" {
   let mk_recording_disk = fn(writes : Array[String]) -> @caps_fs.FsDiskOps {
     {
       ensure_dir: fn(_p) { true },
       read_all: fn(_p) { Err("not found") },
+      read_at: None,
       write_all: fn(p, _data) {
         writes.push(p)
         Ok(())
@@ -748,10 +739,7 @@ test "CapsExtensionsBundle::new inherits data_dir, fs_root, and fs_disk defaults
       fs_disk=mk_recording_disk(writes1),
     ),
   )
-  let bundle1 = CapsExtensionsBundle::new(
-    config=CapsExtensionsConfig::default(session=Some(s1)),
-  )
-  let g1 = caps_boot(bundle1.extensions())
+  let g1 = caps_boot(extensions_of_session(s1))
   assert_eq(
     caps_eval(g1, "String(__host.fs.write('hello.txt', 'abc', 0))"),
     "0",
@@ -768,40 +756,13 @@ test "CapsExtensionsBundle::new inherits data_dir, fs_root, and fs_disk defaults
       fs_disk=mk_recording_disk(writes2),
     ),
   )
-  let bundle2 = CapsExtensionsBundle::new(
-    config=CapsExtensionsConfig::default(session=Some(s2)),
-  )
-  let g2 = caps_boot(bundle2.extensions())
+  let g2 = caps_boot(extensions_of_session(s2))
   assert_eq(
     caps_eval(g2, "String(__host.fs.write('hello.txt', 'abc', 0))"),
     "0",
   )
   assert_eq(writes2, ["/virtual/app-data/fs/hello.txt"])
   g2.close()
-
-  // Case 3: explicit CapsExtensionsConfig fs_root overrides SessionScope default.
-  let writes3 : Array[String] = []
-  let s3 = @cap_session.CapSession::new(
-    @caps_bundle.NativeCapBundle::memory(),
-    scope=@cap_session.SessionScope::new(
-      data_dir="/virtual/app-data",
-      fs_root="/virtual/fs-root",
-      fs_disk=mk_recording_disk(writes3),
-    ),
-  )
-  let bundle3 = CapsExtensionsBundle::new(
-    config=CapsExtensionsConfig::default(
-      fs_root=Some("/override/fs"),
-      session=Some(s3),
-    ),
-  )
-  let g3 = caps_boot(bundle3.extensions())
-  assert_eq(
-    caps_eval(g3, "String(__host.fs.write('hello.txt', 'abc', 0))"),
-    "0",
-  )
-  assert_eq(writes3, ["/override/fs/hello.txt"])
-  g3.close()
 }
 
 ///|
@@ -956,7 +917,7 @@ test "extensions_of_session __rawBatch forwards raw JSON batches without JS pars
 }
 
 ///|
-test "CapsExtensionsBundle inherits PrimaryWindowHooks and monotonic_nanos from SessionScope and napi_addon_extension validates args" {
+test "extensions_of_session inherits PrimaryWindowHooks and monotonic_nanos from SessionScope and napi_addon_extension validates args" {
   let titles : Array[String] = []
   let now_calls = Ref(0L)
   let scope = @cap_session.SessionScope::new(
@@ -973,8 +934,7 @@ test "CapsExtensionsBundle inherits PrimaryWindowHooks and monotonic_nanos from 
     @caps_bundle.NativeCapBundle::memory(),
     scope~,
   )
-  let cfg = CapsExtensionsConfig::default(session=Some(cap_session))
-  let g = caps_boot(build_caps_extensions(config=cfg))
+  let g = caps_boot(extensions_of_session(cap_session))
   ignore(
     caps_eval(
       g,
@@ -1007,9 +967,7 @@ test "CapsExtensionsBundle inherits PrimaryWindowHooks and monotonic_nanos from 
 ///|
 test "extensions_of_session mounts clipboard and intl lazily with CapSession slot parity and __hostIntl prelude" {
   let cap_session = @cap_session.CapSession::memory()
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(session=Some(cap_session)),
-  )
+  let exts = extensions_of_session(cap_session)
   let g = caps_boot(exts)
   assert_false(g.vm.is_cap_materialized("clipboard"))
   assert_false(g.vm.is_cap_materialized("intl"))
@@ -1042,9 +1000,7 @@ test "extensions_of_session mounts crypto, window, and db lazily with CapSession
     viewport_w=500.0,
     viewport_h=300.0,
   )
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(session=Some(cap_session)),
-  )
+  let exts = extensions_of_session(cap_session)
   let s = match
     @guest_session.GuestSession::mount(
       mock.host_ops(),
@@ -1104,9 +1060,7 @@ test "extensions_of_session mounts fs, sys, locale, device, and audio lazily wit
   let cap_session = @cap_session.CapSession::new({
     ..@caps_bundle.NativeCapBundle::memory(platform="mock-os"),
   })
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(session=Some(cap_session)),
-  )
+  let exts = extensions_of_session(cap_session)
   let g = caps_boot(exts, app_id="fs-sys-audio-app")
   assert_false(g.vm.is_cap_materialized("fs"))
   assert_false(g.vm.is_cap_materialized("sys"))
@@ -1397,9 +1351,7 @@ test "extensions_of_session mounts origin, defaults, secrets, net, io, files (ra
     ..@caps_bundle.NativeCapBundle::memory(),
     transport: Some(transport),
   })
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(session=Some(cap_session)),
-  )
+  let exts = extensions_of_session(cap_session)
   let g = caps_boot(exts, app_id="transport-app")
   assert_false(g.vm.is_cap_materialized("origin"))
   assert_false(g.vm.is_cap_materialized("defaults"))
@@ -1449,9 +1401,7 @@ test "fs.readInto writes chunks directly into caller Uint8Array via OutputBuffer
   let cap_session = @cap_session.CapSession::new(
     @caps_bundle.NativeCapBundle::memory(platform="mock-os"),
   )
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(session=Some(cap_session)),
-  )
+  let exts = extensions_of_session(cap_session)
   let g = caps_boot(exts, app_id="fs-readinto-app")
   let res = caps_eval(
     g,
@@ -1473,4 +1423,13 @@ test "fs.readInto writes chunks directly into caller Uint8Array via OutputBuffer
   )
   assert_eq(res, "5|false|abcde|3|true|fgh|true|true")
   g.close()
+}
+
+///|
+test "emit_channel with empty fresh preserves queued State payload" {
+  let r = @extension.HostEventRouter::new()
+  let state_spec = @cap_table.EventSpec::new("status", Str, kind=State)
+  emit_channel(r, Some(state_spec), "status", [Json::string("ready")])
+  emit_channel(r, Some(state_spec), "status", [])
+  assert_eq(r.take_channel("status"), ["[\"ready\"]"])
 }

@@ -78,7 +78,7 @@ fn caps_step(
 
 ///|
 test "GuestSession exposes __host.db and __host.fs sync and async HLT1 ops" {
-  let exts = build_caps_extensions()
+  let exts = extensions_of_session(@cap_session.CapSession::memory())
   let g = caps_boot(exts)
   let s = caps_eval(
     g,
@@ -112,15 +112,21 @@ test "GuestSession exposes __host.db and __host.fs sync and async HLT1 ops" {
 ///|
 test "GuestSession exposes __host.window chrome state" {
   let dragged : Ref[Bool] = { val: false, }
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(
-      title="Initial",
-      window_chrome=Some("macos"),
-      titlebar_style="hidden",
-      transparent=true,
-      window_set_title=Some(fn(_t) { () }),
-      window_start_drag=Some(fn() { dragged.val = true }),
-    ),
+  let scope = @cap_session.SessionScope::new(
+    primary_window={
+      ..@cap_session.PrimaryWindowHooks::noop(),
+      title: "Initial",
+      chrome: @caps_window.WindowChromeState::default(
+        window_chrome=Some("macos"),
+        titlebar_style="hidden",
+        transparent=true,
+      ),
+      set_title: fn(_t) { () },
+      start_drag: fn() { dragged.val = true },
+    },
+  )
+  let exts = extensions_of_session(
+    @cap_session.CapSession::new(@caps_bundle.NativeCapBundle::memory(), scope~),
   )
   let g = caps_boot(exts)
   let js_expr =
@@ -144,8 +150,8 @@ test "GuestSession exposes multi-window, __host.tray, __host.hotkeys, and cleans
   let wm = @caps_window.MemoryWindowManager::single_display(1512.0, 982.0, 2.0)
   let td = @caps_tray.MemoryTrayDriver::new()
   let hd = @caps_hotkeys.MemoryHotkeyDriver::new()
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(bundle={
+  let exts = extensions_of_session(
+    @cap_session.CapSession::new({
       ..@caps_bundle.NativeCapBundle::default(),
       window_manager: wm,
       tray: td,
@@ -332,8 +338,8 @@ impl @caps_audio.AudioOutputDriver for SessionMockAudioDriver with fn open_strea
 ///|
 test "GuestSession exposes __host.audio offline DSP, pumps live PCM frames, and cleans up on HMR" {
   let audio_drv : SessionMockAudioDriver = { streams: [], }
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(bundle={
+  let exts = extensions_of_session(
+    @cap_session.CapSession::new({
       ..@caps_bundle.NativeCapBundle::default(),
       audio: audio_drv,
     }),
@@ -391,17 +397,15 @@ test "GuestSession exposes __host.crypto, dialog, notifications, dnd and cleans 
   )
   dlg_drv.push_response(@caps_desktop_io.DialogResult::ButtonIndex(1))
   let notif_drv = @caps_desktop_io.MemoryNotificationDriver::new()
-  let bundle = CapsExtensionsBundle::new(
-    config=CapsExtensionsConfig::default(bundle={
-      ..@caps_bundle.NativeCapBundle::default(),
-      crypto: @caps_crypto.MemoryCryptoDriver::new(seed=77UL),
-      dialog: dlg_drv,
-      notification: notif_drv,
-    }),
-  )
-  let exts = bundle.extensions()
+  let native_bundle = {
+    ..@caps_bundle.NativeCapBundle::default(),
+    crypto: @caps_crypto.MemoryCryptoDriver::new(seed=77UL),
+    dialog: dlg_drv,
+    notification: notif_drv,
+  }
+  let exts = extensions_of_session(@cap_session.CapSession::new(native_bundle))
   let g = caps_boot(exts)
-  bundle.push_file_drop({
+  native_bundle.dnd_host.push_event({
     kind: @caps_desktop_io.FileDropEventKind::Drop,
     x: 12.0,
     y: 34.0,
@@ -434,7 +438,7 @@ test "GuestSession exposes __host.crypto, dialog, notifications, dnd and cleans 
   assert_eq(s, "OK")
   assert_eq(notif_drv.active_specs().length(), 1)
 
-  bundle.push_file_drop({
+  native_bundle.dnd_host.push_event({
     kind: @caps_desktop_io.FileDropEventKind::Enter,
     x: 1.0,
     y: 2.0,
@@ -450,8 +454,8 @@ test "GuestSession exposes __host.crypto, dialog, notifications, dnd and cleans 
 ///|
 test "lazy caps stay unmaterialized on UI boot + native CSPRNG, materialize on demand, and re-arm on reload" {
   let audio_drv : SessionMockAudioDriver = { streams: [], }
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(bundle={
+  let exts = extensions_of_session(
+    @cap_session.CapSession::new({
       ..@caps_bundle.NativeCapBundle::default(),
       audio: audio_drv,
       crypto: @caps_crypto.MemoryCryptoDriver::new(seed=91UL),
@@ -526,11 +530,10 @@ test "lazy caps stay unmaterialized on UI boot + native CSPRNG, materialize on d
 }
 
 ///|
-test "CapsExtensionsBundle automatically shares NativeCapBundle.dnd_host" {
+test "CapSession automatically shares NativeCapBundle.dnd_host" {
   let cap = @caps_bundle.NativeCapBundle::default()
-  let bundle = CapsExtensionsBundle::new(
-    config=CapsExtensionsConfig::default(bundle=cap),
-  )
+  let cap_session = @cap_session.CapSession::new(cap)
+  let dnd = cap_session.host(@cap_session.dnd_slot).unwrap()
   cap.dnd_host.push_event({
     kind: @caps_desktop_io.FileDropEventKind::Enter,
     x: 4.0,
@@ -545,14 +548,14 @@ test "CapsExtensionsBundle automatically shares NativeCapBundle.dnd_host" {
     paths: ["/tmp/drop.txt"],
     mime_types: ["text/uri-list"],
   })
-  let evs = bundle.dnd_host().drain_events()
+  let evs = dnd.drain_events()
   assert_eq(evs.length(), 2)
   assert_eq(evs[0].kind, @caps_desktop_io.FileDropEventKind::Enter)
   assert_eq(evs[0].paths, ["/tmp/enter.txt"])
   assert_eq(evs[1].kind, @caps_desktop_io.FileDropEventKind::Drop)
   assert_eq(evs[1].paths, ["/tmp/drop.txt"])
-  assert_eq(cap.dnd_host.pending_len(), 0)
-  assert_eq(bundle.dnd_host().pending_len(), 0)
+  assert_eq(dnd.pending_len(), 0)
+  cap_session.close()
 }
 
 ///|

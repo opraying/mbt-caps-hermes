@@ -1,14 +1,15 @@
 ///|
 /// The full capability bundle mounts on the ui-host engine path (GuestSession)
 /// exactly as on the legacy HermesSession: caps are VM-only extensions.
-test "build_caps_extensions boots on GuestSession and serves the guest" {
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(
-      ecosystem_dispatcher=Some(fn(s, o, _p) {
-        "{\"ok\":true,\"via\":\"\{s}/\{o}\"}"
-      }),
+test "extensions_of_session boots on GuestSession and serves the guest" {
+  let cap_session = @cap_session.CapSession::memory()
+  cap_session.mount(
+    @cap_session.ecosystem_slot,
+    @cap_session.ecosystem_cap_mount(
+      fallback=Some(fn(s, o, _p) { "{\"ok\":true,\"via\":\"\{s}/\{o}\"}" }),
     ),
   )
+  let exts = extensions_of_session(cap_session)
   let mock = @HostTesting.MockNativeHost::new()
   let kernel = @UiHost.UiHostSession::new(mock.host_ops())
   let app =
@@ -38,9 +39,9 @@ test "build_caps_extensions boots on GuestSession and serves the guest" {
 
 ///|
 test "sys / locale / device caps read the platform bundle's sys_info" {
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(
-      bundle=@caps_bundle.NativeCapBundle::memory(platform="test-os"),
+  let exts = extensions_of_session(
+    @cap_session.CapSession::new(
+      @caps_bundle.NativeCapBundle::memory(platform="test-os"),
     ),
   )
   let mock = @HostTesting.MockNativeHost::new()
@@ -82,7 +83,7 @@ test "window.info reads live dimensions from the session's device hub" {
       Source(code="", source_url="test://win.js", typescript=false),
       config=@guest_session.GuestConfig::new(
         app_id="win",
-        extensions=[window_extension(CapsExtensionsConfig::default())],
+        extensions=extensions_of_session(@cap_session.CapSession::memory()),
         realm_floor=None,
       ),
     ) {
@@ -98,7 +99,7 @@ test "window.info reads live dimensions from the session's device hub" {
   assert_eq(caps_eval(s, info), "800x600@2")
   s.close()
   // Without a hub: 0x0 at the boot-time scale.
-  let g = caps_boot([window_extension(CapsExtensionsConfig::default())])
+  let g = caps_boot(extensions_of_session(@cap_session.CapSession::memory()))
   assert_eq(caps_eval(g, info), "0x0@1")
   g.close()
 }

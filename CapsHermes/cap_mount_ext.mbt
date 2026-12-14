@@ -255,7 +255,13 @@ pub fn extensions_of_session(
   session : @cap_session.CapSession,
   close_on_destroy~ : Bool = true,
   preludes~ : Map[String, (@HostSession.Session) -> Result[Unit, String]] = Map([]),
+  web_preludes~ : CapsPreludes = CapsPreludes::none(),
+  extra~ : Array[@extension.EngineExtension] = [],
 ) -> Array[@extension.EngineExtension] {
+  let merged_preludes = default_session_preludes(web_preludes)
+  for k, v in preludes {
+    merged_preludes[k] = v
+  }
   let router : Ref[@extension.HostEventRouter?] = { val: None, }
   let installed : Ref[Bool] = { val: false, }
   // Undelivered JS HostEventRouter batches rescued across reloads, kept decoupled
@@ -418,9 +424,12 @@ pub fn extensions_of_session(
           }
           Ok(())
         },
-        install_prelude=preludes.get(ns),
+        install_prelude=merged_preludes.get(ns),
       ),
     )
+  }
+  for ext in extra {
+    out.push(ext)
   }
   out
 }
@@ -461,6 +470,9 @@ fn emit_channel(
   channel : String,
   fresh : Array[Json],
 ) -> Unit {
+  if fresh.is_empty() {
+    return
+  }
   if spec is Some({ raw_payload: true, .. }) {
     for item in fresh {
       match item {

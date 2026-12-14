@@ -1,5 +1,5 @@
 ///|
-/// Whitebox tests for Phase 2 & Phase 3 cross-boundary upgrades:
+/// Whitebox tests for cross-boundary capability upgrades:
 /// - `net.pollPacket()` / `io.pollPacket()` unified `HLT1` completion framing
 /// - Unified `globalThis.__hostEvent` bus fed by tray / hotkeys extensions each frame
 /// - `audio.commitBatch` single-crossing Float64Array command stream
@@ -239,14 +239,14 @@ impl @caps_bundle.CoreCapTransport for MockPollTransport with fn file_panel_poll
 }
 
 ///|
-test "Phase 2a: net.pollPacket and io.pollPacket emit valid HLT1 packets with inline blobs" {
+test "net.pollPacket and io.pollPacket emit valid HLT1 packets with inline blobs" {
   let transport : MockPollTransport = {
     net_polled: { val: false, },
     io_polled: { val: false, },
   }
   let g = caps_boot(
-    build_caps_extensions(
-      config=CapsExtensionsConfig::default(bundle={
+    extensions_of_session(
+      @cap_session.CapSession::new({
         ..@caps_bundle.NativeCapBundle::default(),
         transport: Some(transport),
       }),
@@ -278,12 +278,12 @@ test "Phase 2a: net.pollPacket and io.pollPacket emit valid HLT1 packets with in
 }
 
 ///|
-test "Phase 2b: tray and hotkeys events reach the unified __hostEvent bus on GuestSession frames" {
+test "tray and hotkeys events reach the unified __hostEvent bus on GuestSession frames" {
   let td = @caps_tray.MemoryTrayDriver::new()
   let hd = @caps_hotkeys.MemoryHotkeyDriver::new()
   let g = caps_boot(
-    build_caps_extensions(
-      config=CapsExtensionsConfig::default(bundle={
+    extensions_of_session(
+      @cap_session.CapSession::new({
         ..@caps_bundle.NativeCapBundle::default(),
         tray: td,
         hotkeys: hd,
@@ -310,8 +310,8 @@ test "Phase 2b: tray and hotkeys events reach the unified __hostEvent bus on Gue
 }
 
 ///|
-test "Phase 3: audio.commitBatch executes batched graph/param commands in one JSI crossing" {
-  let g = caps_boot(build_caps_extensions())
+test "audio.commitBatch executes batched graph/param commands in one JSI crossing" {
+  let g = caps_boot(extensions_of_session(@cap_session.CapSession::memory()))
   let js =
     #|(() => {
     #|  const off = __host.audio.createContext(48000, 1, 512);
@@ -342,19 +342,14 @@ test "Phase 3: audio.commitBatch executes batched graph/param commands in one JS
 }
 
 ///|
-test "CapsExtensionsConfig::default(bundle~) mounts NativeCapBundle drivers into GuestSession" {
+test "extensions_of_session(CapSession::new(bundle)) mounts NativeCapBundle drivers into GuestSession" {
   let bundle = @caps_bundle.NativeCapBundle::memory(platform="test")
   bundle.clipboard.write_text("from-bundle-init")
+  let scope = @cap_session.SessionScope::new(
+    primary_window={ ..@cap_session.PrimaryWindowHooks::noop(), title: "BundleTest" },
+  )
   let g = caps_boot(
-    build_caps_extensions(
-      config=CapsExtensionsConfig::default(
-        bundle~,
-        width=900.0,
-        height=600.0,
-        scale=2.0,
-        title="BundleTest",
-      ),
-    ),
+    extensions_of_session(@cap_session.CapSession::new(bundle, scope~)),
   )
   let out = caps_eval(
     g,
@@ -410,8 +405,8 @@ fn tray_caps() -> (
 ) raise Error {
   let td = @caps_tray.MemoryTrayDriver::new()
   let g = caps_boot(
-    build_caps_extensions(
-      config=CapsExtensionsConfig::default(bundle={
+    extensions_of_session(
+      @cap_session.CapSession::new({
         ..@caps_bundle.NativeCapBundle::default(),
         tray: td,
       }),
@@ -471,8 +466,8 @@ test "tray: events pushed before the guest subscribes are delivered once, never 
 test "hotkeys: pull after unseen pushes returns the backlog in order" {
   let hd = @caps_hotkeys.MemoryHotkeyDriver::new()
   let g = caps_boot(
-    build_caps_extensions(
-      config=CapsExtensionsConfig::default(bundle={
+    extensions_of_session(
+      @cap_session.CapSession::new({
         ..@caps_bundle.NativeCapBundle::default(),
         hotkeys: hd,
       }),

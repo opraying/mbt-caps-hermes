@@ -35,21 +35,21 @@ extern "C" fn c_session_test_rmdir_rf(path_b : Bytes) -> Int32 = "caps_session_t
 ///|
 test "fs_host canonicalization, .. escape rejection, and symlink jail enforcement" {
   // Lexical canonicalization & traversal rejection
-  assert_eq(canonicalize_session_fs_path(""), Ok(""))
-  assert_eq(canonicalize_session_fs_path("/"), Ok(""))
-  assert_eq(canonicalize_session_fs_path("./"), Ok(""))
+  assert_eq(@caps_fs.canonicalize_session_fs_path(""), Ok(""))
+  assert_eq(@caps_fs.canonicalize_session_fs_path("/"), Ok(""))
+  assert_eq(@caps_fs.canonicalize_session_fs_path("./"), Ok(""))
   assert_eq(
-    canonicalize_session_fs_path("notes/./sub//a.txt"),
+    @caps_fs.canonicalize_session_fs_path("notes/./sub//a.txt"),
     Ok("notes/sub/a.txt"),
   )
-  assert_true(canonicalize_session_fs_path("..") is Err(_))
-  assert_true(canonicalize_session_fs_path("../secret.txt") is Err(_))
-  assert_true(canonicalize_session_fs_path("notes/../../secret.txt") is Err(_))
-  assert_true(canonicalize_session_fs_path("notes/../other.txt") is Err(_))
-  assert_true(canonicalize_session_fs_path("/etc/passwd") is Err(_))
-  assert_true(canonicalize_session_fs_path("C:\\Windows\\win.ini") is Err(_))
-  assert_true(canonicalize_session_fs_path("~/secret") is Err(_))
-  assert_true(canonicalize_session_fs_path("bad\u0000.txt") is Err(_))
+  assert_true(@caps_fs.canonicalize_session_fs_path("..") is Err(_))
+  assert_true(@caps_fs.canonicalize_session_fs_path("../secret.txt") is Err(_))
+  assert_true(@caps_fs.canonicalize_session_fs_path("notes/../../secret.txt") is Err(_))
+  assert_true(@caps_fs.canonicalize_session_fs_path("notes/../other.txt") is Err(_))
+  assert_true(@caps_fs.canonicalize_session_fs_path("/etc/passwd") is Err(_))
+  assert_true(@caps_fs.canonicalize_session_fs_path("C:\\Windows\\win.ini") is Err(_))
+  assert_true(@caps_fs.canonicalize_session_fs_path("~/secret") is Err(_))
+  assert_true(@caps_fs.canonicalize_session_fs_path("bad\u0000.txt") is Err(_))
 
   // Real-disk symlink traversal rejection via SessionFsHost & GuestSession
   let root = "/tmp/caps_session_fs_jail_root"
@@ -105,12 +105,12 @@ test "fs_host canonicalization, .. escape rejection, and symlink jail enforcemen
     0,
   )
 
-  assert_true(verify_session_fs_jail(root, "safe_link/ok.txt") is Ok(_))
-  assert_true(verify_session_fs_jail(root, "esc_dir/secret.txt") is Err(_))
-  assert_true(verify_session_fs_jail(root, "esc_file.txt") is Err(_))
-  assert_true(verify_session_fs_jail(root, "dangling.txt") is Err(_))
+  assert_true(@caps_fs.verify_session_fs_jail(root, "safe_link/ok.txt") is Ok(_))
+  assert_true(@caps_fs.verify_session_fs_jail(root, "esc_dir/secret.txt") is Err(_))
+  assert_true(@caps_fs.verify_session_fs_jail(root, "esc_file.txt") is Err(_))
+  assert_true(@caps_fs.verify_session_fs_jail(root, "dangling.txt") is Err(_))
 
-  let disk_ops : FsDiskOps = {
+  let disk_ops : @caps_fs.FsDiskOps = {
     ensure_dir: fn(p) { c_session_test_mkdir(fs_cstr(p)) == 0 },
     read_all: fn(p) {
       let b = c_session_test_read_file(fs_cstr(p))
@@ -120,6 +120,7 @@ test "fs_host canonicalization, .. escape rejection, and symlink jail enforcemen
         Ok(b)
       }
     },
+    read_at: None,
     write_all: fn(p, data) {
       if c_session_test_write_file(fs_cstr(p), data, data.length()) == 0 {
         Ok(())
@@ -139,7 +140,9 @@ test "fs_host canonicalization, .. escape rejection, and symlink jail enforcemen
     remove: fn(_, _) { Ok(()) },
     rename: fn(_, _) { Ok(()) },
   }
-  let g = caps_boot([fs_extension(fs_root=Some(root), fs_disk=Some(disk_ops))])
+  let g = caps_boot([
+    extension_of(@caps_fs.fs_cap_mount(fs_root=Some(root), fs_disk=Some(disk_ops))),
+  ])
   let js_res = g.vm
     .runtime()
     .eval(

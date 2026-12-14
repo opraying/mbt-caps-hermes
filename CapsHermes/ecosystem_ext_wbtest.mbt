@@ -3,7 +3,7 @@
 
 ///|
 test "ecosystem registry routes services and reports unknown_service" {
-  let reg = EcosystemCapRegistry::new()
+  let reg = @cap_session.EcosystemCapRegistry::new()
   assert_eq(
     reg.dispatch("iap", "products", "{}"),
     "{\"ok\":false,\"error\":\"unknown_service\"}",
@@ -22,13 +22,13 @@ test "ecosystem registry routes services and reports unknown_service" {
   assert_false(reg.unregister("push"))
   assert_eq(
     reg.dispatch("push", "register", "{}"),
-    ecosystem_error_json("unknown_service"),
+    @cap_session.ecosystem_error_json("unknown_service"),
   )
 }
 
 ///|
 test "ecosystem route prefers registry, then injected dispatcher, then error" {
-  let reg = EcosystemCapRegistry::new()
+  let reg = @cap_session.EcosystemCapRegistry::new()
   reg.register("iap", fn(_op, _p) { "\"registry\"" })
   let fallback : ((String, String, String) -> String)? = Some(fn(s, o, p) {
     "\"fallback:\{s}:\{o}:\{p}\""
@@ -43,25 +43,27 @@ test "ecosystem route prefers registry, then injected dispatcher, then error" {
   )
   assert_eq(
     @cap_session.ecosystem_route(reg, None, "nfc", "scan", "{}"),
-    ecosystem_error_json("unknown_service"),
+    @cap_session.ecosystem_error_json("unknown_service"),
   )
   assert_eq(
     @cap_session.ecosystem_route(reg, fallback, "", "scan", "{}"),
-    ecosystem_error_json("unknown_service"),
+    @cap_session.ecosystem_error_json("unknown_service"),
   )
 }
 
 ///|
 test "ecosystem extension installs __hostEcosystemDispatch lazily" {
-  let reg = EcosystemCapRegistry::new()
+  let reg = @cap_session.EcosystemCapRegistry::new()
   reg.register("power", fn(op, payload) {
     "{\"ok\":true,\"service\":\"power\",\"op\":\"\{op}\",\"payload\":\{payload}}"
   })
   let materialized : Ref[Int32] = Ref(0)
-  let ext = ecosystem_caps_extension(
-    CapsExtensionsConfig::default(),
-    registry=reg,
-    on_materialize=fn() { materialized.val += 1 },
+  let ext = extension_of(
+    @cap_session.ecosystem_cap_mount(
+      registry=reg,
+      on_materialize=fn() { materialized.val += 1 },
+    ),
+    install_prelude=ecosystem_prelude_installer(),
   )
   assert_eq(ext.cap_name, "ecosystem")
   let g = caps_boot([ext])
@@ -84,13 +86,14 @@ test "ecosystem extension installs __hostEcosystemDispatch lazily" {
 ///|
 test "ecosystem extension routes to injected config dispatcher" {
   let calls : Array[String] = []
-  let ext = ecosystem_caps_extension(
-    CapsExtensionsConfig::default(
-      ecosystem_dispatcher=Some(fn(service, op, payload) {
+  let ext = extension_of(
+    @cap_session.ecosystem_cap_mount(
+      fallback=Some(fn(service, op, payload) {
         calls.push("\{service}/\{op}")
         "{\"ok\":true,\"echo\":\{payload}}"
       }),
     ),
+    install_prelude=ecosystem_prelude_installer(),
   )
   let g = caps_boot([ext])
   let out = caps_eval(
@@ -105,14 +108,15 @@ test "ecosystem extension routes to injected config dispatcher" {
 }
 
 ///|
-test "build_caps_extensions includes ecosystem extension with injected dispatcher" {
-  let exts = build_caps_extensions(
-    config=CapsExtensionsConfig::default(
-      ecosystem_dispatcher=Some(fn(_s, _o, _p) {
-        "{\"ok\":true,\"via\":\"bundle\"}"
-      }),
+test "extensions_of_session includes ecosystem extension with fallback dispatcher" {
+  let cap_session = @cap_session.CapSession::memory()
+  cap_session.mount(
+    @cap_session.ecosystem_slot,
+    @cap_session.ecosystem_cap_mount(
+      fallback=Some(fn(_s, _o, _p) { "{\"ok\":true,\"via\":\"bundle\"}" }),
     ),
   )
+  let exts = extensions_of_session(cap_session)
   let mut found = false
   for e in exts {
     if e.cap_name == "ecosystem" {
