@@ -146,7 +146,7 @@ pub fn CapsExtensionsBundle::new(
   ) = match config.session {
     Some(s) => {
       let scope = s.scope()
-      let pw = scope.primary_window
+      let pw = s.primary_window()
       (
         s.bundle(),
         match config.data_dir {

@@ -74,34 +74,31 @@ pub fn extension_of_erased(
         ns,
         fn() {
           (cap.ensure_live)()
-          let op_to_ord : Map[String, Int32] = Map([])
-          for i, name in cap.op_names() {
-            op_to_ord[name] = i
-          }
           let poll_channels : Map[Int32, String] = Map([])
           for ev in cap.events {
-            if ev.poll_op is Some(pop) && op_to_ord.get(pop) is Some(ord) {
-              poll_channels[ord] = ev.channel
-            }
-          }
-          let svc = @HostSession.CapService::system(ns, cap.op_names(), fn(
-            op,
-            args,
-            _ctx,
-          ) {
-            match op_to_ord.get(op) {
-              Some(ord) => {
-                if poll_channels.get(ord) is Some(ch) {
-                  return Ok(Str(pull(router.val, ch)))
-                }
-                match (cap.dispatch_ordinal)(ord, args) {
-                  Ok(ret) => Ok(ret)
-                  Err(e) => Err(e.to_string())
+            if ev.poll_op is Some(pop) {
+              for i, op_spec in cap.ops {
+                if op_spec.name == pop {
+                  poll_channels[i] = ev.channel
+                  break
                 }
               }
-              None => Err("unsupported op: \{ns}.\{op}")
             }
-          })
+          }
+          let svc = @HostSession.CapService::system(
+            ns,
+            cap.op_names(),
+            dispatch_ord=Some(fn(ord, args, _ctx) {
+              if poll_channels.get(ord) is Some(ch) {
+                return Ok(Str(pull(router.val, ch)))
+              }
+              match (cap.dispatch_ordinal)(ord, args) {
+                Ok(ret) => Ok(ret)
+                Err(e) => Err(e.to_string())
+              }
+            }),
+            fn(op, _args, _ctx) { Err("unsupported op: \{ns}.\{op}") },
+          )
           (svc, None)
         },
         setup_fn?=helper_spec.map(fn(spec) {
@@ -334,34 +331,34 @@ pub fn extensions_of_session(
             ns,
             fn() {
               (m.ensure_live)()
-              let op_to_ord : Map[String, Int32] = Map([])
-              for i, name in m.op_names() {
-                op_to_ord[name] = i
-              }
               let poll_channels : Map[Int32, String] = Map([])
               for ev in m.events {
-                if ev.poll_op is Some(pop) && op_to_ord.get(pop) is Some(ord) {
-                  poll_channels[ord] = ev.channel
-                }
-              }
-              let svc = @HostSession.CapService::system(ns, m.op_names(), fn(
-                op,
-                args,
-                _ctx,
-              ) {
-                match op_to_ord.get(op) {
-                  Some(ord) => {
-                    if poll_channels.get(ord) is Some(ch) {
-                      return Ok(Str(pull_session(ns, ch)))
-                    }
-                    match session.dispatch_ordinal(ns, ord, args) {
-                      Ok(ret) => Ok(ret)
-                      Err(e) => Err(e.to_string())
+                if ev.poll_op is Some(pop) {
+                  for i, op_spec in m.ops {
+                    if op_spec.name == pop {
+                      poll_channels[i] = ev.channel
+                      break
                     }
                   }
-                  None => Err("unsupported op: \{ns}.\{op}")
                 }
-              })
+              }
+              let svc = @HostSession.CapService::system(
+                ns,
+                m.op_names(),
+                dispatch_ord=Some(fn(ord, args, _ctx) {
+                  if session.is_closed() {
+                    return Err("closed: capability session is closed")
+                  }
+                  if poll_channels.get(ord) is Some(ch) {
+                    return Ok(Str(pull_session(ns, ch)))
+                  }
+                  match (m.dispatch_ordinal)(ord, args) {
+                    Ok(ret) => Ok(ret)
+                    Err(e) => Err(e.to_string())
+                  }
+                }),
+                fn(op, _args, _ctx) { Err("unsupported op: \{ns}.\{op}") },
+              )
               (svc, None)
             },
             setup_fn?=helper_spec.map(fn(spec) {
