@@ -249,15 +249,6 @@ pub fn CapsExtensionsBundle::new(
       fs_disk=eff_config.fs_disk,
     ),
     window_extension(eff_config),
-    dialog_extension_for(eff_config),
-    notifications_extension_for(eff_config),
-    match eff_config.session {
-      Some(_) =>
-        dnd_session_extension(
-          @caps_desktop_io.DndSession::new(eff_config.bundle.dnd_host),
-        )
-      None => dnd_extension_with_box(dnd_box)
-    },
     audio_extension(
       audio_driver=Some(eff_config.bundle.audio),
       audio_codec=Some(eff_config.bundle.audio_codec),

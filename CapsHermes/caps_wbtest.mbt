@@ -443,7 +443,7 @@ test "GuestSession exposes __host.crypto, dialog, notifications, dnd and cleans 
   })
   caps_reload(g, exts, "1;")
   assert_eq(notif_drv.active_specs().length(), 0)
-  assert_eq(bundle.dnd_host().pending_len(), 0)
+  assert_eq(caps_eval(g, "String(__host.dnd.pendingLen())"), "0")
   g.close()
 }
 
