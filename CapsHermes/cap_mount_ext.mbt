@@ -16,6 +16,72 @@ fn hermes_event_channel(ns : String, channel : String) -> String {
 }
 
 ///|
+fn make_output_buffer(
+  ctx : @HermesRuntime.CallContext,
+  out_idx : Int32,
+) -> @cap_table.OutputBuffer {
+  {
+    byte_length: fn() {
+      Ok(ctx.arg_byte_length(out_idx)) catch {
+        e => Err("\{e}")
+      }
+    },
+    write: fn(data) {
+      Ok(ctx.write_output_bytes(out_idx, data)) catch {
+        e => Err("\{e}")
+      }
+    },
+  }
+}
+
+///|
+fn mounted_cap_service(
+  cap : @cap_mount.AnyMountedCap,
+  pull_channel : (String) -> String,
+  before_dispatch~ : (() -> Result[Unit, String])? = None,
+) -> @HostSession.CapService {
+  let ns = cap.ns
+  let poll_channels : Map[Int32, String] = Map([])
+  for ev in cap.events {
+    if ev.poll_op is Some(pop) {
+      for i, op_spec in cap.ops {
+        if op_spec.name == pop {
+          poll_channels[i] = ev.channel
+          break
+        }
+      }
+    }
+  }
+  let outputs = cap.op_outputs()
+  @HostSession.CapService::system(
+    ns,
+    cap.op_names(),
+    outputs=outputs[:],
+    dispatch_ord=Some(fn(ord, args, ctx) {
+      if before_dispatch is Some(check) {
+        match check() {
+          Err(msg) => return Err(msg)
+          Ok(_) => ()
+        }
+      }
+      if poll_channels.get(ord) is Some(ch) {
+        return Ok(Str(pull_channel(ch)))
+      }
+      let out_buf = if ord >= 0 && ord < outputs.length() && outputs[ord] >= 0 {
+        Some(make_output_buffer(ctx, outputs[ord]))
+      } else {
+        None
+      }
+      match (cap.dispatch_ordinal_with_output)(ord, args, out_buf) {
+        Ok(ret) => Ok(ret)
+        Err(e) => Err(e.to_string())
+      }
+    }),
+    fn(op, _args, _ctx) { Err("unsupported op: \{ns}.\{op}") },
+  )
+}
+
+///|
 /// Hermes engine extension serving an erased `AnyMountedCap` as `__host.<ns>`.
 pub fn extension_of_erased(
   cap : @cap_mount.AnyMountedCap,
@@ -78,32 +144,7 @@ pub fn extension_of_erased(
         ns,
         fn() {
           (cap.ensure_live)()
-          let poll_channels : Map[Int32, String] = Map([])
-          for ev in cap.events {
-            if ev.poll_op is Some(pop) {
-              for i, op_spec in cap.ops {
-                if op_spec.name == pop {
-                  poll_channels[i] = ev.channel
-                  break
-                }
-              }
-            }
-          }
-          let svc = @HostSession.CapService::system(
-            ns,
-            cap.op_names(),
-            dispatch_ord=Some(fn(ord, args, _ctx) {
-              if poll_channels.get(ord) is Some(ch) {
-                return Ok(Str(pull(router.val, ch)))
-              }
-              match (cap.dispatch_ordinal)(ord, args) {
-                Ok(ret) => Ok(ret)
-                Err(e) => Err(e.to_string())
-              }
-            }),
-            fn(op, _args, _ctx) { Err("unsupported op: \{ns}.\{op}") },
-          )
-          (svc, None)
+          (mounted_cap_service(cap, fn(ch) { pull(router.val, ch) }), None)
         },
         setup_fn?=helper_spec.map(fn(spec) {
           fn(rt : @HermesRuntime.Runtime) raise {
@@ -354,33 +395,16 @@ pub fn extensions_of_session(
             ns,
             fn() {
               (m.ensure_live)()
-              let poll_channels : Map[Int32, String] = Map([])
-              for ev in m.events {
-                if ev.poll_op is Some(pop) {
-                  for i, op_spec in m.ops {
-                    if op_spec.name == pop {
-                      poll_channels[i] = ev.channel
-                      break
-                    }
-                  }
-                }
-              }
-              let svc = @HostSession.CapService::system(
-                ns,
-                m.op_names(),
-                dispatch_ord=Some(fn(ord, args, _ctx) {
+              let svc = mounted_cap_service(
+                m,
+                fn(ch) { pull_session(ns, ch) },
+                before_dispatch=Some(fn() {
                   if session.is_closed() {
-                    return Err("closed: capability session is closed")
-                  }
-                  if poll_channels.get(ord) is Some(ch) {
-                    return Ok(Str(pull_session(ns, ch)))
-                  }
-                  match (m.dispatch_ordinal)(ord, args) {
-                    Ok(ret) => Ok(ret)
-                    Err(e) => Err(e.to_string())
+                    Err("closed: capability session is closed")
+                  } else {
+                    Ok(())
                   }
                 }),
-                fn(op, _args, _ctx) { Err("unsupported op: \{ns}.\{op}") },
               )
               (svc, None)
             },
@@ -446,16 +470,25 @@ fn emit_channel(
     }
     return
   }
-  let backlog = r.take_channel(channel)
-  let items : Array[Json] = match spec {
-    Some({ kind: State, .. }) => []
-    _ => batch_items(backlog)
+  if spec is Some({ kind: State, .. }) {
+    ignore(r.take_channel(channel))
+    if !fresh.is_empty() {
+      let last = fresh[fresh.length() - 1]
+      r.emit(channel, Json::array([last]).stringify())
+    }
+    return
   }
-  items.append(fresh)
   let keep = match spec {
-    Some({ kind: State, .. }) => 1
     Some(s) => s.buffer.max(1)
     None => 256
+  }
+  let backlog = r.take_channel(channel)
+  let items : Array[Json] = if backlog.is_empty() {
+    fresh
+  } else {
+    let combined = batch_items(backlog)
+    combined.append(fresh)
+    combined
   }
   let start = (items.length() - keep).max(0)
   r.emit(channel, Json::array(items[start:].to_owned()).stringify())

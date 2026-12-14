@@ -1102,12 +1102,12 @@ test "extensions_of_session mounts crypto, window, and db lazily with CapSession
 ///|
 test "extensions_of_session mounts fs, sys, locale, device, and audio lazily with CapSession slot parity" {
   let cap_session = @cap_session.CapSession::new({
-    ..@caps_bundle.NativeCapBundle::memory(platform="wave14-os"),
+    ..@caps_bundle.NativeCapBundle::memory(platform="mock-os"),
   })
   let exts = build_caps_extensions(
     config=CapsExtensionsConfig::default(session=Some(cap_session)),
   )
-  let g = caps_boot(exts, app_id="wave14-app")
+  let g = caps_boot(exts, app_id="fs-sys-audio-app")
   assert_false(g.vm.is_cap_materialized("fs"))
   assert_false(g.vm.is_cap_materialized("sys"))
   assert_false(g.vm.is_cap_materialized("locale"))
@@ -1118,9 +1118,9 @@ test "extensions_of_session mounts fs, sys, locale, device, and audio lazily wit
     g,
     (
       #|(() => {
-      #|  __host.fs.mkdir("wave14");
-      #|  __host.fs.write("wave14/hi.txt", "hello", 0);
-      #|  const txt = new TextDecoder().decode(__host.fs.readBytes("wave14/hi.txt", 0, 16));
+      #|  __host.fs.mkdir("sandbox");
+      #|  __host.fs.write("sandbox/hi.txt", "hello", 0);
+      #|  const txt = new TextDecoder().decode(__host.fs.readBytes("sandbox/hi.txt", 0, 16));
       #|  const plat = __host.sys.platform();
       #|  const loc = JSON.parse(__host.locale.get()).language;
       #|  const dev = JSON.parse(__host.device.identity()).modelIdentifier;
@@ -1134,7 +1134,7 @@ test "extensions_of_session mounts fs, sys, locale, device, and audio lazily wit
       #|})()
     ),
   )
-  assert_eq(res, "hello|wave14-os|wave14-os|true|2:512")
+  assert_eq(res, "hello|mock-os|mock-os|true|2:512")
   assert_true(g.vm.is_cap_materialized("fs"))
   assert_true(g.vm.is_cap_materialized("sys"))
   assert_true(g.vm.is_cap_materialized("locale"))
@@ -1152,14 +1152,14 @@ test "extensions_of_session mounts fs, sys, locale, device, and audio lazily wit
 }
 
 ///|
-priv struct HermesWave15Transport {
+priv struct MockCoreCapTransport {
   kv : Map[String, String]
   secrets : Map[String, String]
   panel_done : Ref[String?]
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_get(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_get(
   self,
   k,
 ) {
@@ -1167,7 +1167,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_get(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_set(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_set(
   self,
   k,
   v,
@@ -1176,7 +1176,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_set(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_remove(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_remove(
   self,
   k,
 ) {
@@ -1184,14 +1184,14 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_remove(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_clear(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_clear(
   self,
 ) {
   self.kv.clear()
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_keys(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_keys(
   self,
 ) {
   let out : Array[String] = []
@@ -1200,7 +1200,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_keys(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn secret_get(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn secret_get(
   self,
   k,
 ) {
@@ -1208,7 +1208,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn secret_get(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn secret_set(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn secret_set(
   self,
   k,
   v,
@@ -1218,7 +1218,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn secret_set(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn secret_delete(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn secret_delete(
   self,
   k,
 ) {
@@ -1228,7 +1228,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn secret_dele
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_start(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_start(
   _self,
   _m,
   _b,
@@ -1237,14 +1237,14 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_start(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_poll(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_poll(
   _self,
 ) {
   None
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_take_buffer(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_take_buffer(
   _self,
   _h,
 ) {
@@ -1252,7 +1252,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_take_bu
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_cancel(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_cancel(
   _self,
   _h,
 ) {
@@ -1260,21 +1260,21 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_cancel(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_last_error(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_last_error(
   _self,
 ) {
   ""
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn has_pending_io(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn has_pending_io(
   _self,
 ) {
   false
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_open(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_open(
   _self,
   _k,
   _u,
@@ -1284,7 +1284,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_open(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_send_text(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_send_text(
   _self,
   _h,
   _t,
@@ -1293,7 +1293,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_send_tex
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_send_bytes(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_send_bytes(
   _self,
   _h,
   _b,
@@ -1302,7 +1302,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_send_byt
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_close(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_close(
   _self,
   _h,
   _c,
@@ -1312,14 +1312,14 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_close(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_poll(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_poll(
   _self,
 ) {
   None
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_consume(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_consume(
   _self,
   _r,
 ) {
@@ -1327,7 +1327,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_consume(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_bytes(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_bytes(
   _self,
   _x,
 ) {
@@ -1335,7 +1335,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_bytes(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_open(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_open(
   _self,
   _m,
 ) {
@@ -1343,7 +1343,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_save(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_save(
   _self,
   _m,
 ) {
@@ -1351,14 +1351,14 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_info(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_info(
   _self,
 ) {
   "ready"
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_read_bytes(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_read_bytes(
   _self,
   _i,
   _o,
@@ -1368,7 +1368,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_write(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_write(
   _self,
   _i,
   _o,
@@ -1378,7 +1378,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_poll_done(
+impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_poll_done(
   self,
 ) {
   let out = self.panel_done.val
@@ -1388,7 +1388,7 @@ impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_
 
 ///|
 test "extensions_of_session mounts origin, defaults, secrets, net, io, files (raw filePanel), and ecosystem lazily" {
-  let transport : HermesWave15Transport = {
+  let transport : MockCoreCapTransport = {
     kv: Map([]),
     secrets: Map([]),
     panel_done: { val: Some("ready"), },
@@ -1400,7 +1400,7 @@ test "extensions_of_session mounts origin, defaults, secrets, net, io, files (ra
   let exts = build_caps_extensions(
     config=CapsExtensionsConfig::default(session=Some(cap_session)),
   )
-  let g = caps_boot(exts, app_id="wave15-app")
+  let g = caps_boot(exts, app_id="transport-app")
   assert_false(g.vm.is_cap_materialized("origin"))
   assert_false(g.vm.is_cap_materialized("defaults"))
   assert_false(g.vm.is_cap_materialized("secrets"))
@@ -1433,7 +1433,7 @@ test "extensions_of_session mounts origin, defaults, secrets, net, io, files (ra
       #|})()
     ),
   )
-  assert_eq(res, "1|v|wave15-app|s|unknown_service")
+  assert_eq(res, "1|v|transport-app|s|unknown_service")
   let _ = cap_session.host(@cap_session.origin_slot).unwrap()
   let _ = cap_session.host(@cap_session.defaults_slot).unwrap()
   let _ = cap_session.host(@cap_session.secrets_slot).unwrap()
@@ -1441,5 +1441,36 @@ test "extensions_of_session mounts origin, defaults, secrets, net, io, files (ra
   let _ = cap_session.host(@cap_session.io_slot).unwrap()
   let _ = cap_session.host(@cap_session.files_slot).unwrap()
   let _ = cap_session.host(@cap_session.ecosystem_slot).unwrap()
+  g.close()
+}
+
+///|
+test "fs.readInto writes chunks directly into caller Uint8Array via OutputBuffer in Hermes" {
+  let cap_session = @cap_session.CapSession::new(
+    @caps_bundle.NativeCapBundle::memory(platform="mock-os"),
+  )
+  let exts = build_caps_extensions(
+    config=CapsExtensionsConfig::default(session=Some(cap_session)),
+  )
+  let g = caps_boot(exts, app_id="fs-readinto-app")
+  let res = caps_eval(
+    g,
+    (
+      #|(() => {
+      #|  __host.fs.mkdir("io");
+      #|  __host.fs.write("io/data.bin", "abcdefgh", 0);
+      #|  const dest = new Uint8Array(5);
+      #|  const r1 = JSON.parse(__host.fs.readInto("io/data.bin", 0, dest));
+      #|  const p1 = new TextDecoder().decode(dest.subarray(0, r1.n));
+      #|  const r2 = JSON.parse(__host.fs.readInto("io/data.bin", r1.n, dest));
+      #|  const p2 = new TextDecoder().decode(dest.subarray(0, r2.n));
+      #|  const rErr = JSON.parse(__host.fs.readInto("io/missing.bin", 0, dest));
+      #|  let badThrown = false;
+      #|  try { __host.fs.readInto("io/data.bin", 0, 123); } catch (_) { badThrown = true; }
+      #|  return [r1.n, r1.eof, p1, r2.n, r2.eof, p2, Boolean(rErr.error), badThrown].join("|");
+      #|})()
+    ),
+  )
+  assert_eq(res, "5|false|abcde|3|true|fgh|true|true")
   g.close()
 }

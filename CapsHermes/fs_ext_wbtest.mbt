@@ -33,7 +33,7 @@ extern "C" fn c_session_test_read_file(path_b : Bytes) -> Bytes = "caps_session_
 extern "C" fn c_session_test_rmdir_rf(path_b : Bytes) -> Int32 = "caps_session_test_rmdir_rf"
 
 ///|
-test "Wave 3 fs_host canonicalization, .. escape rejection, and symlink jail enforcement" {
+test "fs_host canonicalization, .. escape rejection, and symlink jail enforcement" {
   // Lexical canonicalization & traversal rejection
   assert_eq(canonicalize_session_fs_path(""), Ok(""))
   assert_eq(canonicalize_session_fs_path("/"), Ok(""))
