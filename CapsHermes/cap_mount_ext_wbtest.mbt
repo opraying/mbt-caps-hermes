@@ -1621,6 +1621,13 @@ test "napi_addon_extensions rejects duplicates and missing sha256 reader, and ve
     )
     is Err(_),
   )
+  // Reject .. path traversal segments.
+  assert_true(
+    napi_addon_extensions([
+      NapiAddonSpec::new(name="trav", path="/app/plugins/../../tmp/evil.node"),
+    ])
+    is Err(_),
+  )
   // Singular napi_addon_extension also enforces path safety at install time.
   let bare_ext = napi_addon_extension("bare_single", path="foo.node")
   let bare_boot = try {
@@ -1631,13 +1638,13 @@ test "napi_addon_extensions rejects duplicates and missing sha256 reader, and ve
     _ => false
   }
   assert_false(bare_boot)
-  // Dual-mode without sha256 under require_sha256=true constructs cleanly (no init-order coupling),
-  // and fails closed if static symbol is unlinked when guest requires the module.
+  // Dual-mode without sha256 or with relative path under require_sha256=true constructs cleanly (AOT/iOS compat),
+  // and fails fast at caps_boot (install) if static_symbol is unlinked.
   let dual_unsigned = napi_addon_extensions(
     [
       NapiAddonSpec::new(
         name="dual_unsigned",
-        path="/hello.node",
+        path="addons/dual_unsigned.node",
         static_symbol="napi_unlinked_unsigned",
       ),
     ],
@@ -1646,15 +1653,14 @@ test "napi_addon_extensions rejects duplicates and missing sha256 reader, and ve
   )
   match dual_unsigned {
     Ok(exts) => {
-      let g = caps_boot(exts)
-      let eval_res = try {
-        ignore(caps_eval(g, "requireNativeModule('dual_unsigned')"))
+      let boot_ok = try {
+        let g = caps_boot(exts)
+        g.close()
         true
       } catch {
         _ => false
       }
-      assert_false(eval_res)
-      g.close()
+      assert_false(boot_ok)
     }
     Err(e) => fail("unexpected dual_unsigned err: \{e}")
   }

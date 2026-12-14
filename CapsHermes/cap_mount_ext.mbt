@@ -614,12 +614,31 @@ fn normalize_non_empty(opt : String?) -> String? {
 }
 
 ///|
+fn has_parent_traversal(path : String) -> Bool {
+  let sb = StringBuilder()
+  for ch in path {
+    if ch == '/' || ch == '\\' {
+      if sb.to_string() == ".." {
+        return true
+      }
+      sb.reset()
+    } else {
+      sb.write_char(ch)
+    }
+  }
+  sb.to_string() == ".."
+}
+
+///|
 fn is_safe_addon_path(path : String) -> Bool {
-  path.contains("/") || path.contains("\\")
+  (path.contains("/") || path.contains("\\")) && !has_parent_traversal(path)
 }
 
 ///|
 fn is_absolute_addon_path(path : String) -> Bool {
+  if has_parent_traversal(path) {
+    return false
+  }
   if path.has_prefix("/") || path.has_prefix("\\\\") {
     return true
   }
@@ -712,6 +731,7 @@ pub fn napi_addon_extension(
   init_fn_addr? : UInt64,
   static_symbol? : String,
   verify? : (String) -> Result[Unit, String],
+  require_sha256~ : Bool = false,
 ) -> @extension.EngineExtension {
   let norm_sym = normalize_non_empty(static_symbol)
   let norm_path = normalize_non_empty(path)
@@ -737,8 +757,20 @@ pub fn napi_addon_extension(
       (Some(p), _) => {
         if !is_safe_addon_path(p) {
           return Err(
-            "napi addon \{name}: path '\{p}' must include a directory separator",
+            "napi addon \{name}: path '\{p}' must include a directory separator without '..'",
           )
+        }
+        if require_sha256 {
+          if !is_absolute_addon_path(p) {
+            return Err(
+              "napi addon \{name}: path '\{p}' must be absolute when require_sha256=true",
+            )
+          }
+          if verify is None {
+            return Err(
+              "napi addon \{name}: requires sha256 digest when static_symbol is not linked",
+            )
+          }
         }
         session.register_napi_addon(name, p, verify=verify) catch {
           e => return Err("register napi addon \{name} failed: \{e}")
@@ -779,11 +811,11 @@ pub fn napi_addon_extensions(
     if norm_sym is None && norm_path is None {
       return Err("napi addon \{spec.name}: missing path or static_symbol")
     }
-    match norm_path {
-      Some(p) => {
+    match (norm_path, norm_sym) {
+      (Some(p), None) => {
         if !is_safe_addon_path(p) {
           return Err(
-            "napi addon \{spec.name}: path '\{p}' must include a directory separator",
+            "napi addon \{spec.name}: path '\{p}' must include a directory separator without '..'",
           )
         }
         if require_sha256 && !is_absolute_addon_path(p) {
@@ -792,7 +824,11 @@ pub fn napi_addon_extensions(
           )
         }
       }
-      None => ()
+      (Some(p), Some(_)) if has_parent_traversal(p) =>
+        return Err(
+          "napi addon \{spec.name}: path '\{p}' must not contain '..' segments",
+        )
+      _ => ()
     }
     let norm_digest : String? = match normalize_non_empty(spec.sha256) {
       Some(raw) =>
@@ -803,8 +839,8 @@ pub fn napi_addon_extensions(
       None => None
     }
     let verify_opt : ((String) -> Result[Unit, String])? = match
-      (norm_path, norm_digest) {
-      (Some(_), Some(hex)) =>
+      (norm_path, norm_digest, norm_sym) {
+      (Some(_), Some(hex), _) =>
         match read_file {
           Some(rf) => Some(verify_file_sha256(hex, rf))
           None =>
@@ -812,16 +848,8 @@ pub fn napi_addon_extensions(
               "napi addon \{spec.name} specifies sha256 without a host read_file verifier",
             )
         }
-      (Some(_), None) if require_sha256 =>
-        match norm_sym {
-          Some(_) =>
-            Some(fn(p) {
-              Err(
-                "napi addon \{p} requires sha256 digest when static_symbol is not linked",
-              )
-            })
-          None => return Err("napi addon \{spec.name} requires sha256 digest")
-        }
+      (Some(_), None, None) if require_sha256 =>
+        return Err("napi addon \{spec.name} requires sha256 digest")
       _ => None
     }
     out.push(
@@ -830,6 +858,7 @@ pub fn napi_addon_extensions(
         path?=norm_path,
         static_symbol?=norm_sym,
         verify?=verify_opt,
+        require_sha256~,
       ),
     )
   }
