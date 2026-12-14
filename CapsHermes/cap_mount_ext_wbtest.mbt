@@ -1613,6 +1613,51 @@ test "napi_addon_extensions rejects duplicates and missing sha256 reader, and ve
     }
     Err(e) => fail("unexpected dual_exts err: \{e}")
   }
+  assert_true(
+    napi_addon_extensions(
+      [NapiAddonSpec::new(name="rel", path="./hello.node")],
+      read_file=read_fn,
+      require_sha256=true,
+    )
+    is Err(_),
+  )
+  // Singular napi_addon_extension also enforces path safety at install time.
+  let bare_ext = napi_addon_extension("bare_single", path="foo.node")
+  let bare_boot = try {
+    let g = caps_boot([bare_ext])
+    g.close()
+    true
+  } catch {
+    _ => false
+  }
+  assert_false(bare_boot)
+  // Dual-mode without sha256 under require_sha256=true constructs cleanly (no init-order coupling),
+  // and fails closed if static symbol is unlinked when guest requires the module.
+  let dual_unsigned = napi_addon_extensions(
+    [
+      NapiAddonSpec::new(
+        name="dual_unsigned",
+        path="/hello.node",
+        static_symbol="napi_unlinked_unsigned",
+      ),
+    ],
+    read_file=read_fn,
+    require_sha256=true,
+  )
+  match dual_unsigned {
+    Ok(exts) => {
+      let g = caps_boot(exts)
+      let eval_res = try {
+        ignore(caps_eval(g, "requireNativeModule('dual_unsigned')"))
+        true
+      } catch {
+        _ => false
+      }
+      assert_false(eval_res)
+      g.close()
+    }
+    Err(e) => fail("unexpected dual_unsigned err: \{e}")
+  }
   // Static unknown symbol fails closed at guest mount/install time when no path is supplied.
   let static_bad_ext = napi_addon_extension("bad_static", static_symbol="napi_no_such_symbol")
   let boot_res = try {

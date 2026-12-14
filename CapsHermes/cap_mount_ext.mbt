@@ -619,6 +619,23 @@ fn is_safe_addon_path(path : String) -> Bool {
 }
 
 ///|
+fn is_absolute_addon_path(path : String) -> Bool {
+  if path.has_prefix("/") || path.has_prefix("\\\\") {
+    return true
+  }
+  if path.length() >= 3 {
+    let drive = path[0].to_int()
+    let is_ascii_letter = (drive >= 'A'.to_int() && drive <= 'Z'.to_int()) ||
+      (drive >= 'a'.to_int() && drive <= 'z'.to_int())
+    let sep = path[2].to_int()
+    if is_ascii_letter && path[1].to_int() == ':'.to_int() && (sep == '/'.to_int() || sep == '\\'.to_int()) {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn normalize_sha256_hex(raw : String) -> Result[String, String] {
   let trimmed = raw.trim().to_owned().to_lower()
   let hex = if trimmed.has_prefix("sha256:") {
@@ -717,10 +734,16 @@ pub fn napi_addon_extension(
       }
     }
     match (norm_path, norm_sym) {
-      (Some(p), _) =>
+      (Some(p), _) => {
+        if !is_safe_addon_path(p) {
+          return Err(
+            "napi addon \{name}: path '\{p}' must include a directory separator",
+          )
+        }
         session.register_napi_addon(name, p, verify=verify) catch {
           e => return Err("register napi addon \{name} failed: \{e}")
         }
+      }
       (None, Some(sym)) =>
         session.register_static_napi_module(name, sym) catch {
           e => return Err("register static napi module \{name} (\{sym}) failed: \{e}")
@@ -757,11 +780,19 @@ pub fn napi_addon_extensions(
       return Err("napi addon \{spec.name}: missing path or static_symbol")
     }
     match norm_path {
-      Some(p) if !is_safe_addon_path(p) =>
-        return Err(
-          "napi addon \{spec.name}: path '\{p}' must include a directory separator",
-        )
-      _ => ()
+      Some(p) => {
+        if !is_safe_addon_path(p) {
+          return Err(
+            "napi addon \{spec.name}: path '\{p}' must include a directory separator",
+          )
+        }
+        if require_sha256 && !is_absolute_addon_path(p) {
+          return Err(
+            "napi addon \{spec.name}: path '\{p}' must be absolute when require_sha256=true",
+          )
+        }
+      }
+      None => ()
     }
     let norm_digest : String? = match normalize_non_empty(spec.sha256) {
       Some(raw) =>
@@ -781,16 +812,16 @@ pub fn napi_addon_extensions(
               "napi addon \{spec.name} specifies sha256 without a host read_file verifier",
             )
         }
-      (Some(_), None) if require_sha256 => {
-        let linked_static = match norm_sym {
-          Some(sym) => @HostSession.lookup_static_napi_symbol(sym) is Some(_)
-          None => false
+      (Some(_), None) if require_sha256 =>
+        match norm_sym {
+          Some(_) =>
+            Some(fn(p) {
+              Err(
+                "napi addon \{p} requires sha256 digest when static_symbol is not linked",
+              )
+            })
+          None => return Err("napi addon \{spec.name} requires sha256 digest")
         }
-        if !linked_static {
-          return Err("napi addon \{spec.name} requires sha256 digest")
-        }
-        None
-      }
       _ => None
     }
     out.push(
