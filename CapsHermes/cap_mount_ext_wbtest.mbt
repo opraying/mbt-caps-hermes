@@ -1475,3 +1475,33 @@ test "extensions_of_session with close_on_destroy=false clears runtime hooks whe
   }
   cap_session.close()
 }
+
+///|
+test "extensions_of_session overlapping non-owning GuestSessions preserve newer runtime hooks via epoch" {
+  let cap_session = @cap_session.CapSession::memory(app_id="base.shared.id")
+  let g_old = caps_boot(
+    extensions_of_session(cap_session, close_on_destroy=false),
+    app_id="guest.old",
+  )
+  let g_new = caps_boot(
+    extensions_of_session(cap_session, close_on_destroy=false),
+    app_id="guest.new",
+  )
+  assert_eq(
+    caps_eval(g_new, "JSON.parse(__host.origin.info()).origin"),
+    "guest.new",
+  )
+  g_old.close()
+  assert_false(cap_session.is_closed())
+  assert_eq(
+    caps_eval(g_new, "JSON.parse(__host.origin.info()).origin"),
+    "guest.new",
+  )
+  g_new.close()
+  assert_false(cap_session.is_closed())
+  match cap_session.dispatch("origin", "info", []) {
+    Ok(Str(info)) => assert_true(info.contains("base.shared.id"))
+    _ => fail("expected base origin info after both guests closed")
+  }
+  cap_session.close()
+}

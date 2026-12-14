@@ -264,6 +264,7 @@ pub fn extensions_of_session(
   }
   let router : Ref[@extension.HostEventRouter?] = { val: None, }
   let installed : Ref[Bool] = { val: false, }
+  let hook_epoch : Ref[Int32] = { val: 0, }
   // Undelivered JS HostEventRouter batches rescued across reloads, kept decoupled
   // from CapSession's MoonBit channel_backlogs so neither side steals from or
   // duplicates into the other.
@@ -327,10 +328,10 @@ pub fn extensions_of_session(
       install=fn(_vm, ctx) {
         router.val = Some(ctx.host_events)
         installed.val = true
-        session.set_runtime_app_id(Some(ctx.app_id))
-        session.set_runtime_cpu_count(Some(ctx.cpu_count))
-        session.set_fallback_dimensions(
-          Some(fn() {
+        hook_epoch.val = session.attach_runtime_hooks(
+          app_id=Some(ctx.app_id),
+          cpu_count=Some(ctx.cpu_count),
+          fallback_dimensions=Some(fn() {
             match ctx.device {
               Some(hub) => {
                 let d = hub.state().dimensions
@@ -385,9 +386,7 @@ pub fn extensions_of_session(
           if close_on_destroy {
             session.close()
           } else {
-            session.set_runtime_app_id(None)
-            session.set_runtime_cpu_count(None)
-            session.set_fallback_dimensions(None)
+            ignore(session.detach_runtime_hooks(hook_epoch.val))
           }
           installed.val = false
         }
