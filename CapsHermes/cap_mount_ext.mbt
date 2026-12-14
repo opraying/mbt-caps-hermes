@@ -599,15 +599,56 @@ fn bytes_to_lower_hex(bytes : Bytes) -> String {
 }
 
 ///|
+fn normalize_non_empty(opt : String?) -> String? {
+  match opt {
+    Some(s) => {
+      let t = s.trim().to_owned()
+      if t == "" {
+        None
+      } else {
+        Some(t)
+      }
+    }
+    None => None
+  }
+}
+
+///|
+fn is_safe_addon_path(path : String) -> Bool {
+  path.contains("/") || path.contains("\\")
+}
+
+///|
+fn normalize_sha256_hex(raw : String) -> Result[String, String] {
+  let trimmed = raw.trim().to_owned().to_lower()
+  let hex = if trimmed.has_prefix("sha256:") {
+    trimmed[7:].to_owned()
+  } else {
+    trimmed
+  }
+  if hex.length() != 64 {
+    return Err("invalid sha256 digest length: expected 64 hex characters")
+  }
+  for c in hex {
+    let ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+    if !ok {
+      return Err("invalid sha256 digest: non-hex character")
+    }
+  }
+  Ok(hex)
+}
+
+///|
 /// Build a fail-closed SHA-256 pre-`dlopen` verifier over any host byte reader.
 pub fn verify_file_sha256(
   expected_hex : String,
   read_file : (String) -> Result[Bytes, String],
 ) -> (String) -> Result[Unit, String] {
-  let expected = expected_hex.to_lower()
+  let norm_res = normalize_sha256_hex(expected_hex)
   fn(path : String) {
-    if expected.is_empty() {
-      return Err("napi addon \{path}: empty expected sha256")
+    let expected = match norm_res {
+      Ok(h) => h
+      Err(msg) => return Err("napi addon \{path}: \{msg}")
     }
     match read_file(path) {
       Ok(raw) => {
@@ -645,7 +686,9 @@ pub fn NapiAddonSpec::new(
 ///|
 /// Register a dynamic `.node` addon (`path`), linked AOT symbol (`static_symbol`),
 /// or pointer (`init_fn_addr`) for `requireNativeModule(name)` on `HostSession`
-/// (automatically preserved across `Session::reload`).
+/// (automatically preserved across `Session::reload`). When both `static_symbol`
+/// and `path` are supplied, registered static symbols resolve without `dlopen`
+/// while unlinked hosts cleanly fall back to `path` (preserving `verify`).
 pub fn napi_addon_extension(
   name : String,
   path? : String,
@@ -653,21 +696,36 @@ pub fn napi_addon_extension(
   static_symbol? : String,
   verify? : (String) -> Result[Unit, String],
 ) -> @extension.EngineExtension {
+  let norm_sym = normalize_non_empty(static_symbol)
+  let norm_path = normalize_non_empty(path)
   @extension.EngineExtension::new("napi:\{name}", install=fn(session, _ctx) {
-    match (init_fn_addr, static_symbol, path) {
-      (Some(addr), _, _) =>
+    match init_fn_addr {
+      Some(addr) => {
         session.register_napi_module(name, addr) catch {
           e => return Err("register napi module \{name} failed: \{e}")
         }
-      (None, Some(sym), _) =>
-        session.register_static_napi_module(name, sym) catch {
+        return Ok(())
+      }
+      None => ()
+    }
+    if norm_sym is Some(sym) {
+      if @HostSession.lookup_static_napi_symbol(sym) is Some(addr) {
+        session.register_napi_module(name, addr) catch {
           e => return Err("register static napi module \{name} (\{sym}) failed: \{e}")
         }
-      (None, None, Some(p)) =>
+        return Ok(())
+      }
+    }
+    match (norm_path, norm_sym) {
+      (Some(p), _) =>
         session.register_napi_addon(name, p, verify=verify) catch {
           e => return Err("register napi addon \{name} failed: \{e}")
         }
-      (None, None, None) =>
+      (None, Some(sym)) =>
+        session.register_static_napi_module(name, sym) catch {
+          e => return Err("register static napi module \{name} (\{sym}) failed: \{e}")
+        }
+      (None, None) =>
         return Err("napi addon \{name}: missing path, static_symbol, or init_fn_addr")
     }
     Ok(())
@@ -676,10 +734,12 @@ pub fn napi_addon_extension(
 
 ///|
 /// Convert plugin N-API specs into `EngineExtension`s with fail-fast duplicate
-/// name rejection, `static_symbol` support, and fail-closed SHA-256 verification.
+/// name rejection, `static_symbol + path` dual-mode fallback, path traversal /
+/// bare-filename guards, and fail-closed SHA-256 verification.
 pub fn napi_addon_extensions(
   specs : Array[NapiAddonSpec],
   read_file? : (String) -> Result[Bytes, String],
+  require_sha256~ : Bool = false,
 ) -> Result[Array[@extension.EngineExtension], String] {
   let seen : Map[String, Bool] = Map([])
   let out : Array[@extension.EngineExtension] = []
@@ -691,31 +751,56 @@ pub fn napi_addon_extensions(
       return Err("duplicate napi addon: \{spec.name}")
     }
     seen[spec.name] = true
-    match (spec.static_symbol, spec.path, spec.sha256) {
-      (Some(sym), _, _) if sym != "" =>
-        out.push(napi_addon_extension(spec.name, static_symbol=sym))
-      (_, Some(p), Some(digest)) =>
+    let norm_sym = normalize_non_empty(spec.static_symbol)
+    let norm_path = normalize_non_empty(spec.path)
+    if norm_sym is None && norm_path is None {
+      return Err("napi addon \{spec.name}: missing path or static_symbol")
+    }
+    match norm_path {
+      Some(p) if !is_safe_addon_path(p) =>
+        return Err(
+          "napi addon \{spec.name}: path '\{p}' must include a directory separator",
+        )
+      _ => ()
+    }
+    let norm_digest : String? = match normalize_non_empty(spec.sha256) {
+      Some(raw) =>
+        match normalize_sha256_hex(raw) {
+          Ok(hex) => Some(hex)
+          Err(msg) => return Err("napi addon \{spec.name}: \{msg}")
+        }
+      None => None
+    }
+    let verify_opt : ((String) -> Result[Unit, String])? = match
+      (norm_path, norm_digest) {
+      (Some(_), Some(hex)) =>
         match read_file {
-          Some(rf) =>
-            out.push(
-              napi_addon_extension(
-                spec.name,
-                path=p,
-                verify=verify_file_sha256(digest, rf),
-              ),
-            )
+          Some(rf) => Some(verify_file_sha256(hex, rf))
           None =>
             return Err(
               "napi addon \{spec.name} specifies sha256 without a host read_file verifier",
             )
         }
-      (_, Some(p), None) =>
-        out.push(napi_addon_extension(spec.name, path=p))
-      _ =>
-        return Err(
-          "napi addon \{spec.name}: missing path or static_symbol",
-        )
+      (Some(_), None) if require_sha256 => {
+        let linked_static = match norm_sym {
+          Some(sym) => @HostSession.lookup_static_napi_symbol(sym) is Some(_)
+          None => false
+        }
+        if !linked_static {
+          return Err("napi addon \{spec.name} requires sha256 digest")
+        }
+        None
+      }
+      _ => None
     }
+    out.push(
+      napi_addon_extension(
+        spec.name,
+        path?=norm_path,
+        static_symbol?=norm_sym,
+        verify?=verify_opt,
+      ),
+    )
   }
   Ok(out)
 }

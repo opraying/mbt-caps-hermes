@@ -1530,24 +1530,90 @@ test "napi_addon_extensions rejects duplicates and missing sha256 reader, and ve
     }
   }
   let abc_sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-  assert_true(verify_file_sha256(abc_sha256.to_upper(), read_fn)("/hello.node") is Ok(_))
+  assert_true(
+    verify_file_sha256("sha256:" + abc_sha256.to_upper(), read_fn)("/hello.node")
+    is Ok(_),
+  )
   assert_true(verify_file_sha256("0000", read_fn)("/hello.node") is Err(_))
   assert_true(verify_file_sha256(abc_sha256, read_fn)("/missing.node") is Err(_))
+  // Reject empty paths, bare filenames without path separators, malformed sha256, and unsigned addons under require_sha256=true.
+  assert_true(
+    napi_addon_extensions([NapiAddonSpec::new(name="empty_path", path="")])
+    is Err(_),
+  )
+  assert_true(
+    napi_addon_extensions([NapiAddonSpec::new(name="bare", path="foo.node")])
+    is Err(_),
+  )
+  assert_true(
+    napi_addon_extensions(
+      [
+        NapiAddonSpec::new(
+          name="bad_hex",
+          path="/hello.node",
+          sha256="not-64-hex",
+        ),
+      ],
+      read_file=read_fn,
+    )
+    is Err(_),
+  )
+  assert_true(
+    napi_addon_extensions(
+      [NapiAddonSpec::new(name="unsigned", path="/hello.node")],
+      read_file=read_fn,
+      require_sha256=true,
+    )
+    is Err(_),
+  )
   assert_true(
     napi_addon_extensions(
       [
         NapiAddonSpec::new(
           name="signed_ok",
           path="/hello.node",
-          sha256=abc_sha256,
+          sha256="sha256:" + abc_sha256,
         ),
         NapiAddonSpec::new(name="static_ok", static_symbol="napi_register_missing_sym"),
       ],
       read_file=read_fn,
+      require_sha256=true,
     )
     is Ok(_),
   )
-  // Static unknown symbol fails closed at guest mount/install time.
+  // Dual-mode: static_symbol + path falls back to dynamic path (with sha256 verifier) when symbol is not statically linked.
+  let verified_paths : Array[String] = []
+  let dual_exts = napi_addon_extensions(
+    [
+      NapiAddonSpec::new(
+        name="dual_addon",
+        path="/hello.node",
+        static_symbol="napi_unlinked_symbol",
+        sha256=abc_sha256,
+      ),
+    ],
+    read_file=fn(p) {
+      verified_paths.push(p)
+      Err("enoent-from-verifier")
+    },
+    require_sha256=true,
+  )
+  match dual_exts {
+    Ok(exts) => {
+      let g = caps_boot(exts)
+      let eval_res = try {
+        ignore(caps_eval(g, "requireNativeModule('dual_addon')"))
+        true
+      } catch {
+        _ => false
+      }
+      assert_false(eval_res)
+      assert_eq(verified_paths, ["/hello.node"])
+      g.close()
+    }
+    Err(e) => fail("unexpected dual_exts err: \{e}")
+  }
+  // Static unknown symbol fails closed at guest mount/install time when no path is supplied.
   let static_bad_ext = napi_addon_extension("bad_static", static_symbol="napi_no_such_symbol")
   let boot_res = try {
     let g = caps_boot([static_bad_ext])

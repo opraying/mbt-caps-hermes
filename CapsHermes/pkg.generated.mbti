@@ -17,7 +17,7 @@ pub fn extensions_of_session(@CapSession.CapSession, close_on_destroy? : Bool, p
 
 pub fn napi_addon_extension(String, path? : String, init_fn_addr? : UInt64, static_symbol? : String, verify? : (String) -> Result[Unit, String]) -> @HermesExtension.EngineExtension
 
-pub fn napi_addon_extensions(Array[NapiAddonSpec], read_file? : (String) -> Result[Bytes, String]) -> Result[Array[@HermesExtension.EngineExtension], String]
+pub fn napi_addon_extensions(Array[NapiAddonSpec], read_file? : (String) -> Result[Bytes, String], require_sha256? : Bool) -> Result[Array[@HermesExtension.EngineExtension], String]
 
 pub fn verify_file_sha256(String, (String) -> Result[Bytes, String]) -> (String) -> Result[Unit, String]
 
