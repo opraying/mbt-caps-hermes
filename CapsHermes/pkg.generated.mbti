@@ -15,7 +15,7 @@ pub fn extension_of_erased(@CapMount.AnyMountedCap, manage_lifecycle? : Bool, in
 
 pub fn extensions_of_session(@CapSession.CapSession, close_on_destroy? : Bool, preludes? : Map[String, (@HostSession.Session) -> Result[Unit, String]], web_preludes? : CapsPreludes, extra? : Array[@HermesExtension.EngineExtension]) -> Array[@HermesExtension.EngineExtension]
 
-pub fn napi_addon_extension(String, path? : String, init_fn_addr? : UInt64) -> @HermesExtension.EngineExtension
+pub fn napi_addon_extension(String, path? : String, init_fn_addr? : UInt64, verify? : (String) -> Result[Unit, String]) -> @HermesExtension.EngineExtension
 
 // Errors
 

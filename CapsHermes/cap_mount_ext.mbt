@@ -588,6 +588,7 @@ pub fn napi_addon_extension(
   name : String,
   path? : String,
   init_fn_addr? : UInt64,
+  verify? : (String) -> Result[Unit, String],
 ) -> @extension.EngineExtension {
   @extension.EngineExtension::new("napi:\{name}", install=fn(session, _ctx) {
     match (init_fn_addr, path) {
@@ -596,7 +597,7 @@ pub fn napi_addon_extension(
           e => return Err("register napi module \{name} failed: \{e}")
         }
       (None, Some(p)) =>
-        session.register_napi_addon(name, p) catch {
+        session.register_napi_addon(name, p, verify=verify) catch {
           e => return Err("register napi addon \{name} failed: \{e}")
         }
       (None, None) =>

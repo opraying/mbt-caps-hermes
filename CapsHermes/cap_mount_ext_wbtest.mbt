@@ -962,6 +962,19 @@ test "extensions_of_session inherits PrimaryWindowHooks and monotonic_nanos from
   })
   assert_true(res is Err(_))
   vm.close()
+
+  let signed_ext = napi_addon_extension(
+    "signed_mod",
+    path="/nonexistent/signed.node",
+    verify=fn(_) { Err("sha256 mismatch") },
+  )
+  let signed_g = caps_boot([signed_ext])
+  let blocked_msg = caps_eval(
+    signed_g,
+    "try { requireNativeModule('signed_mod'); 'OK'; } catch (e) { String(e.message || e); }",
+  )
+  assert_true(blocked_msg.contains("sha256 mismatch"))
+  signed_g.close()
 }
 
 ///|
