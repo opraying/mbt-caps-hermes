@@ -1098,3 +1098,55 @@ test "extensions_of_session mounts crypto, window, and db lazily with CapSession
   assert_true(db_host.last_error(1) == "")
   s.close()
 }
+
+///|
+test "extensions_of_session mounts fs, sys, locale, device, and audio lazily with CapSession slot parity" {
+  let cap_session = @cap_session.CapSession::new({
+    ..@caps_bundle.NativeCapBundle::memory(platform="wave14-os"),
+  })
+  let exts = build_caps_extensions(
+    config=CapsExtensionsConfig::default(session=Some(cap_session)),
+  )
+  let g = caps_boot(exts, app_id="wave14-app")
+  assert_false(g.vm.is_cap_materialized("fs"))
+  assert_false(g.vm.is_cap_materialized("sys"))
+  assert_false(g.vm.is_cap_materialized("locale"))
+  assert_false(g.vm.is_cap_materialized("device"))
+  assert_false(g.vm.is_cap_materialized("audio"))
+
+  let res = caps_eval(
+    g,
+    (
+      #|(() => {
+      #|  __host.fs.mkdir("wave14");
+      #|  __host.fs.write("wave14/hi.txt", "hello", 0);
+      #|  const txt = new TextDecoder().decode(__host.fs.readBytes("wave14/hi.txt", 0, 16));
+      #|  const plat = __host.sys.platform();
+      #|  const loc = JSON.parse(__host.locale.get()).language;
+      #|  const dev = JSON.parse(__host.device.identity()).modelIdentifier;
+      #|  const ctx = __host.audio.createContext(48000, 1, 256);
+      #|  const dst = __host.audio.destinationNodeId(ctx);
+      #|  const osc = __host.audio.createNode(ctx, 2, 440, NaN, "sine");
+      #|  const buf = new Float64Array([1, ctx, osc, dst, 0, 0, 5, ctx, osc, 0, 0, -1]);
+      #|  const applied = __host.audio.commitBatch(new Uint8Array(buf.buffer));
+      #|  const pcm = new Uint8Array(__host.audio.renderOfflineF32(ctx, 128));
+      #|  return txt + "|" + plat + "|" + dev + "|" + (loc.length > 0) + "|" + applied + ":" + pcm.byteLength;
+      #|})()
+    ),
+  )
+  assert_eq(res, "hello|wave14-os|wave14-os|true|2:512")
+  assert_true(g.vm.is_cap_materialized("fs"))
+  assert_true(g.vm.is_cap_materialized("sys"))
+  assert_true(g.vm.is_cap_materialized("locale"))
+  assert_true(g.vm.is_cap_materialized("device"))
+  assert_true(g.vm.is_cap_materialized("audio"))
+
+  let fs_host = cap_session.host(@cap_session.fs_slot).unwrap()
+  assert_eq(fs_host.last_error, "")
+  let _ = cap_session.host(@cap_session.sys_slot).unwrap()
+  let _ = cap_session.host(@cap_session.locale_slot).unwrap()
+  let _ = cap_session.host(@cap_session.device_slot).unwrap()
+  let a_host = cap_session.host(@cap_session.audio_slot).unwrap()
+  assert_eq(a_host.host().last_error(), "")
+  g.close()
+}

@@ -280,6 +280,7 @@ pub fn extensions_of_session(
       install=fn(_vm, ctx) {
         router.val = Some(ctx.host_events)
         installed.val = true
+        session.set_runtime_app_id(Some(ctx.app_id))
         session.set_fallback_dimensions(
           Some(fn() {
             match ctx.device {

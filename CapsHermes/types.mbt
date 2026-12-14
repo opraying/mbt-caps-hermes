@@ -272,20 +272,7 @@ pub fn CapsExtensionsBundle::new(
     net_extension(eff_config),
     io_extension(eff_config),
     file_panel_extension(eff_config),
-    fs_extension(
-      data_dir=eff_config.data_dir,
-      fs_root=eff_config.fs_root,
-      fs_disk=eff_config.fs_disk,
-    ),
-    audio_extension(
-      audio_driver=Some(eff_config.bundle.audio),
-      audio_codec=Some(eff_config.bundle.audio_codec),
-      audio_input=Some(eff_config.bundle.audio_input),
-      permission_driver=Some(eff_config.bundle.permissions),
-      prelude=eff_config.preludes.webaudio,
-    ),
     ecosystem_caps_extension(eff_config),
-    sys_extension(eff_config),
   ]
   let cap_session = match config.session {
     Some(s) => {
@@ -305,6 +292,33 @@ pub fn CapsExtensionsBundle::new(
       @cap_session.CapSession::new(eff_config.bundle, scope~)
     }
   }
+  if config.session is Some(_) &&
+    (
+      config.data_dir is Some(_) ||
+      config.fs_root is Some(_) ||
+      config.fs_disk is Some(_)
+    ) {
+    cap_session.mount(
+      @cap_session.fs_slot,
+      @caps_fs.fs_cap_mount(
+        data_dir=eff_config.data_dir,
+        fs_root=eff_config.fs_root,
+        fs_disk=eff_config.fs_disk,
+      ),
+    )
+    if config.data_dir is Some(_) || config.fs_disk is Some(_) {
+      cap_session.mount(
+        @cap_session.db_slot,
+        @caps_db.db_cap_mount(
+          driver=Some(eff_config.bundle.sqlite),
+          data_dir=eff_config.data_dir,
+          ensure_dir=eff_config.fs_disk.map(fn(ops) {
+            fn(d) { ignore((ops.ensure_dir)(d)) }
+          }),
+        ),
+      )
+    }
+  }
   if eff_config.sha256 is Some(_) || eff_config.random_bytes is Some(_) {
     cap_session.mount(
       @cap_session.crypto_slot,
@@ -312,6 +326,16 @@ pub fn CapsExtensionsBundle::new(
         driver=Some(eff_config.bundle.crypto),
         sha256=eff_config.sha256,
         random_bytes=eff_config.random_bytes,
+      ),
+    )
+  }
+  if eff_config.sha256 is Some(_) {
+    cap_session.mount(
+      @cap_session.device_slot,
+      @cap_session.device_cap_mount(
+        sys_info=eff_config.bundle.core.sys_info,
+        get_app_id=fn() { cap_session.scope().app_id },
+        sha256=eff_config.sha256,
       ),
     )
   }
@@ -324,6 +348,10 @@ pub fn CapsExtensionsBundle::new(
   }
   match webcrypto_prelude_installer(eff_config.preludes.webcrypto) {
     Some(install) => session_preludes["crypto"] = install
+    None => ()
+  }
+  match webaudio_prelude_installer(eff_config.preludes.webaudio) {
+    Some(install) => session_preludes["audio"] = install
     None => ()
   }
   extensions.append(
@@ -382,15 +410,6 @@ fn arg_int(args : Array[@HostSession.HostArg], idx : Int32) -> Int32 {
     Some(Number(n)) => n.to_int()
     Some(Bool(b)) => if b { 1 } else { 0 }
     _ => 0
-  }
-}
-
-///|
-fn arg_num(args : Array[@HostSession.HostArg], idx : Int32) -> Double {
-  match args.get(idx) {
-    Some(Number(n)) => n
-    Some(Bool(b)) => if b { 1.0 } else { 0.0 }
-    _ => 0.0
   }
 }
 
