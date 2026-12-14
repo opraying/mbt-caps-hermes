@@ -227,7 +227,6 @@ pub fn CapsExtensionsBundle::new(
     val: Some(eff_config.bundle.dnd_host),
   }
   let extensions : Array[@extension.EngineExtension] = [
-    clipboard_extension(eff_config),
     storage_extension(eff_config),
     secrets_extension(eff_config),
     net_extension(eff_config),
@@ -238,7 +237,6 @@ pub fn CapsExtensionsBundle::new(
       fs_root=eff_config.fs_root,
       fs_disk=eff_config.fs_disk,
     ),
-    intl_extension(),
     crypto_extension(
       sha256=eff_config.sha256,
       random_bytes=eff_config.random_bytes,
@@ -274,7 +272,16 @@ pub fn CapsExtensionsBundle::new(
     Some(s) => s
     None => @cap_session.CapSession::new(eff_config.bundle)
   }
-  extensions.append(extensions_of_session(cap_session))
+  let session_preludes : Map[String, (@HostSession.Session) -> Result[Unit, String]] = Map([
+    ("intl", intl_prelude_installer()),
+  ])
+  match clipboard_prelude_installer(eff_config.preludes) {
+    Some(install) => session_preludes["clipboard"] = install
+    None => ()
+  }
+  extensions.append(
+    extensions_of_session(cap_session, preludes=session_preludes),
+  )
   { extensions, dnd_box, }
 }
 
@@ -311,14 +318,6 @@ pub fn build_caps_extensions(
     out.push(ext)
   }
   out
-}
-
-///|
-priv struct SessionIntlHandle {
-  locale : @caps_intl.LocaleId
-  type_ : Int32
-  style : @caps_intl.DisplayNameStyle
-  numeric_always : Bool
 }
 
 ///|

@@ -13,6 +13,7 @@ import {
   "opraying/caps/Hotkeys",
   "opraying/caps/Permissions",
   "opraying/caps/Tray",
+  "opraying/hermes/HostSession",
   "opraying/ui-hermes/HermesExtension",
   "opraying/webaudio/WebAudio",
 }
@@ -38,11 +39,11 @@ pub fn ecosystem_caps_extension(CapsExtensionsConfig, registry? : EcosystemCapRe
 
 pub fn ecosystem_error_json(String) -> String
 
-pub fn[H] extension_of(@CapMount.CapMount[H]) -> @HermesExtension.EngineExtension
+pub fn[H] extension_of(@CapMount.CapMount[H], manage_lifecycle? : Bool, install_prelude? : (@HostSession.Session) -> Result[Unit, String]) -> @HermesExtension.EngineExtension
 
-pub fn extension_of_erased(@CapMount.AnyMountedCap, manage_lifecycle? : Bool) -> @HermesExtension.EngineExtension
+pub fn extension_of_erased(@CapMount.AnyMountedCap, manage_lifecycle? : Bool, install_prelude? : (@HostSession.Session) -> Result[Unit, String]) -> @HermesExtension.EngineExtension
 
-pub fn extensions_of_session(@CapSession.CapSession, close_on_destroy? : Bool) -> Array[@HermesExtension.EngineExtension]
+pub fn extensions_of_session(@CapSession.CapSession, close_on_destroy? : Bool, preludes? : Map[String, (@HostSession.Session) -> Result[Unit, String]]) -> Array[@HermesExtension.EngineExtension]
 
 pub fn file_panel_extension(CapsExtensionsConfig) -> @HermesExtension.EngineExtension
 

@@ -20,6 +20,7 @@ fn hermes_event_channel(ns : String, channel : String) -> String {
 pub fn extension_of_erased(
   cap : @cap_mount.AnyMountedCap,
   manage_lifecycle~ : Bool = true,
+  install_prelude? : (@HostSession.Session) -> Result[Unit, String],
 ) -> @extension.EngineExtension {
   let ns = cap.ns
   let helper_spec = cap_helper_spec_erased(cap)
@@ -113,6 +114,7 @@ pub fn extension_of_erased(
       }
       Ok(())
     },
+    install_prelude=install_prelude,
     on_begin_frame=fn() {
       guard router.val is Some(r) else { return }
       if !stash.is_empty() {
@@ -190,8 +192,10 @@ pub fn extension_of_erased(
 ///   Destroy closes the host.
 pub fn[H] extension_of(
   mount : @cap_mount.CapMount[H],
+  manage_lifecycle~ : Bool = true,
+  install_prelude? : (@HostSession.Session) -> Result[Unit, String],
 ) -> @extension.EngineExtension {
-  extension_of_erased(mount.erase())
+  extension_of_erased(mount.erase(), manage_lifecycle~, install_prelude?)
 }
 
 ///|
@@ -202,6 +206,7 @@ pub fn[H] extension_of(
 pub fn extensions_of_session(
   session : @cap_session.CapSession,
   close_on_destroy~ : Bool = true,
+  preludes~ : Map[String, (@HostSession.Session) -> Result[Unit, String]] = Map([]),
 ) -> Array[@extension.EngineExtension] {
   let router : Ref[@extension.HostEventRouter?] = { val: None, }
   let installed : Ref[Bool] = { val: false, }
@@ -319,54 +324,58 @@ pub fn extensions_of_session(
     let ns = m.ns
     let helper_spec = cap_helper_spec_erased(m)
     out.push(
-      @extension.EngineExtension::new(ns, install=fn(vm, _ctx) {
-        if m.eager {
-          (m.ensure_live)()
-        }
-        vm.install_lazy_cap(
-          ns,
-          fn() {
+      @extension.EngineExtension::new(
+        ns,
+        install=fn(vm, _ctx) {
+          if m.eager {
             (m.ensure_live)()
-            let op_to_ord : Map[String, Int32] = Map([])
-            for i, name in m.op_names() {
-              op_to_ord[name] = i
-            }
-            let poll_channels : Map[Int32, String] = Map([])
-            for ev in m.events {
-              if ev.poll_op is Some(pop) && op_to_ord.get(pop) is Some(ord) {
-                poll_channels[ord] = ev.channel
+          }
+          vm.install_lazy_cap(
+            ns,
+            fn() {
+              (m.ensure_live)()
+              let op_to_ord : Map[String, Int32] = Map([])
+              for i, name in m.op_names() {
+                op_to_ord[name] = i
               }
-            }
-            let svc = @HostSession.CapService::system(ns, m.op_names(), fn(
-              op,
-              args,
-              _ctx,
-            ) {
-              match op_to_ord.get(op) {
-                Some(ord) => {
-                  if poll_channels.get(ord) is Some(ch) {
-                    return Ok(Str(pull_session(ns, ch)))
-                  }
-                  match session.dispatch_ordinal(ns, ord, args) {
-                    Ok(ret) => Ok(ret)
-                    Err(e) => Err(e.to_string())
-                  }
+              let poll_channels : Map[Int32, String] = Map([])
+              for ev in m.events {
+                if ev.poll_op is Some(pop) && op_to_ord.get(pop) is Some(ord) {
+                  poll_channels[ord] = ev.channel
                 }
-                None => Err("unsupported op: \{ns}.\{op}")
               }
-            })
-            (svc, None)
-          },
-          setup_fn?=helper_spec.map(fn(spec) {
-            fn(rt : @HermesRuntime.Runtime) raise {
-              install_cap_helpers(rt, ns, spec)
-            }
-          }),
-        ) catch {
-          e => return Err("install \{ns} cap failed: \{e}")
-        }
-        Ok(())
-      }),
+              let svc = @HostSession.CapService::system(ns, m.op_names(), fn(
+                op,
+                args,
+                _ctx,
+              ) {
+                match op_to_ord.get(op) {
+                  Some(ord) => {
+                    if poll_channels.get(ord) is Some(ch) {
+                      return Ok(Str(pull_session(ns, ch)))
+                    }
+                    match session.dispatch_ordinal(ns, ord, args) {
+                      Ok(ret) => Ok(ret)
+                      Err(e) => Err(e.to_string())
+                    }
+                  }
+                  None => Err("unsupported op: \{ns}.\{op}")
+                }
+              })
+              (svc, None)
+            },
+            setup_fn?=helper_spec.map(fn(spec) {
+              fn(rt : @HermesRuntime.Runtime) raise {
+                install_cap_helpers(rt, ns, spec)
+              }
+            }),
+          ) catch {
+            e => return Err("install \{ns} cap failed: \{e}")
+          }
+          Ok(())
+        },
+        install_prelude=preludes.get(ns),
+      ),
     )
   }
   out

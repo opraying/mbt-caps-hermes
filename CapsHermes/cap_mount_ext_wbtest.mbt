@@ -1003,3 +1003,34 @@ test "CapsExtensionsBundle inherits PrimaryWindowHooks and monotonic_nanos from 
   assert_true(res is Err(_))
   vm.close()
 }
+
+///|
+test "extensions_of_session mounts clipboard and intl lazily with CapSession slot parity and __hostIntl prelude" {
+  let cap_session = @cap_session.CapSession::memory()
+  let exts = build_caps_extensions(
+    config=CapsExtensionsConfig::default(session=Some(cap_session)),
+  )
+  let g = caps_boot(exts)
+  assert_false(g.vm.is_cap_materialized("clipboard"))
+  assert_false(g.vm.is_cap_materialized("intl"))
+  assert_eq(
+    caps_eval(
+      g,
+      (
+        #|(() => {
+        #|  __host.clipboard.write("from-hermes");
+        #|  const loc = globalThis.__hostIntl.canonicalLocale("en_us");
+        #|  return __host.clipboard.read() + "|" + loc;
+        #|})()
+      ),
+    ),
+    "from-hermes|en-US",
+  )
+  assert_true(g.vm.is_cap_materialized("clipboard"))
+  assert_true(g.vm.is_cap_materialized("intl"))
+  let clip = cap_session.host(@cap_session.clipboard_slot).unwrap()
+  assert_eq(clip.read_text(), "from-hermes")
+  clip.write_text("from-mbt-slot")
+  assert_eq(caps_eval(g, "__host.clipboard.read()"), "from-mbt-slot")
+  g.close()
+}

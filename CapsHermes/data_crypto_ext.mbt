@@ -1,59 +1,5 @@
 ///|
-/// Data, crypto (reusing `@caps_crypto.sha256_bytes`), intl, and clipboard cap installers.
-
-///|
-fn parse_intl_style(code : Int32) -> @caps_intl.DisplayNameStyle {
-  if code == 1 {
-    Short
-  } else if code == 2 {
-    Narrow
-  } else {
-    Long
-  }
-}
-
-///|
-fn parse_relative_unit_name(unit : String) -> @caps_intl.RelativeTimeUnit? {
-  let u = unit.to_lower()
-  if u == "year" || u == "years" {
-    Some(Year)
-  } else if u == "quarter" || u == "quarters" {
-    Some(Quarter)
-  } else if u == "month" || u == "months" {
-    Some(Month)
-  } else if u == "week" || u == "weeks" {
-    Some(Week)
-  } else if u == "day" || u == "days" {
-    Some(Day)
-  } else if u == "hour" || u == "hours" {
-    Some(Hour)
-  } else if u == "minute" || u == "minutes" {
-    Some(Minute)
-  } else if u == "second" || u == "seconds" {
-    Some(Second)
-  } else {
-    None
-  }
-}
-
-///|
-fn split_unit_sep(s : String) -> Array[String] {
-  if s == "" {
-    return []
-  }
-  let out : Array[String] = []
-  let cur = StringBuilder()
-  for ch in s {
-    if ch == '\u{001f}' {
-      out.push(cur.to_string())
-      cur.reset()
-    } else {
-      cur.write_char(ch)
-    }
-  }
-  out.push(cur.to_string())
-  out
-}
+/// Data, crypto (reusing `@caps_crypto.sha256_bytes`), and intl cap installers.
 
 ///|
 fn pack_db_input_blobs(
@@ -99,226 +45,27 @@ fn pack_db_input_blobs(
 }
 
 ///|
-fn get_intl_handle(
-  handles : Map[Int32, SessionIntlHandle],
-  args : Array[@HostSession.HostArg],
-) -> Result[SessionIntlHandle, String] {
-  match handles.get(arg_int(args, 0)) {
-    Some(h) => Ok(h)
-    None => Err("intl handle closed")
-  }
-}
-
-///|
-fn intl_plural_type(h : SessionIntlHandle) -> @caps_intl.PluralType {
-  if h.type_ == 1 {
-    Ordinal
-  } else {
-    Cardinal
+fn intl_prelude_installer() -> (@HostSession.Session) -> Result[Unit, String] {
+  fn(session : @HostSession.Session) -> Result[Unit, String] {
+    session.install_lazy_global("__hostIntl", enumerable=false, call_rt => {
+      let g = call_rt.global()
+      defer release_val_quiet(g)
+      let h = g.get("__host")
+      defer release_val_quiet(h)
+      h.get("intl")
+    }) catch {
+      e => return Err("install __hostIntl lazy global failed: \{e}")
+    }
+    Ok(())
   }
 }
 
 ///|
 pub fn intl_extension() -> @extension.EngineExtension {
-  @extension.EngineExtension::new(
-    "intl",
-    install=fn(session, _ctx) { install_intl_cap(session) },
-    install_prelude=Some(fn(session) {
-      session.install_lazy_global("__hostIntl", enumerable=false, call_rt => {
-        let g = call_rt.global()
-        defer release_val_quiet(g)
-        let h = g.get("__host")
-        defer release_val_quiet(h)
-        h.get("intl")
-      }) catch {
-        e => return Err("install __hostIntl lazy global failed: \{e}")
-      }
-      Ok(())
-    }),
+  extension_of(
+    @caps_intl.intl_cap_mount(),
+    install_prelude=intl_prelude_installer(),
   )
-}
-
-///|
-fn install_intl_cap(session : @HostSession.Session) -> Result[Unit, String] {
-  session.install_lazy_cap("intl", fn() {
-    let intl_driver = @caps_intl.FallbackIntlDriver::new()
-    let segmenter = @caps_intl.UnicodeSegmenterFallback::new()
-    let intl_handles : Map[Int32, SessionIntlHandle] = Map([])
-    let next_intl_id : Ref[Int32] = Ref(1)
-    let svc = @HostSession.CapService::system(
-      "intl",
-      [
-        "open", "close", "pluralSelect", "pluralSelectRange", "pluralCategories",
-        "relativeFormat", "listFormat", "displayOf", "canonicalLocale", "pluralCategory",
-        "segmentWords",
-      ],
-      fn(op, args, _ctx) {
-        match op {
-          "open" => {
-            let _kind = arg_int(args, 0)
-            let loc_raw = arg_str(args, 1)
-            let locale = @caps_intl.parse_bcp47(
-              if loc_raw == "" {
-                "en"
-              } else {
-                loc_raw
-              },
-            ) catch {
-              e => return Err("\{e}")
-            }
-            let type_ = arg_int(args, 2)
-            let style = parse_intl_style(arg_int(args, 3))
-            let numeric_always = arg_int(args, 4) != 0
-            let id = next_intl_id.val
-            next_intl_id.val += 1
-            intl_handles.set(id, { locale, type_, style, numeric_always, })
-            Ok(@HostSession.HostRet::Number(id.to_double()))
-          }
-          "close" => {
-            intl_handles.remove(arg_int(args, 0))
-            Ok(@HostSession.HostRet::Void)
-          }
-          "pluralSelect" => {
-            let h = match get_intl_handle(intl_handles, args) {
-              Ok(h) => h
-              Err(e) => return Err(e)
-            }
-            let cat = intl_driver.select_plural(
-              h.locale,
-              intl_plural_type(h),
-              arg_num(args, 1),
-            ) catch {
-              e => return Err("\{e}")
-            }
-            Ok(@HostSession.HostRet::Str(cat.as_str()))
-          }
-          "pluralSelectRange" => {
-            let h = match get_intl_handle(intl_handles, args) {
-              Ok(h) => h
-              Err(e) => return Err(e)
-            }
-            let cat = intl_driver.select_plural_range(
-              h.locale,
-              intl_plural_type(h),
-              arg_num(args, 1),
-              arg_num(args, 2),
-            ) catch {
-              e => return Err("\{e}")
-            }
-            Ok(@HostSession.HostRet::Str(cat.as_str()))
-          }
-          "pluralCategories" => {
-            let h = match get_intl_handle(intl_handles, args) {
-              Ok(h) => h
-              Err(e) => return Err(e)
-            }
-            let cats = intl_driver.plural_categories(
-              h.locale,
-              intl_plural_type(h),
-            ) catch {
-              e => return Err("\{e}")
-            }
-            Ok(
-              @HostSession.HostRet::Str(
-                cats.map(fn(c) { c.as_str() }).join(","),
-              ),
-            )
-          }
-          "relativeFormat" => {
-            let h = match get_intl_handle(intl_handles, args) {
-              Ok(h) => h
-              Err(e) => return Err(e)
-            }
-            let unit = match parse_relative_unit_name(arg_str(args, 2)) {
-              Some(u) => u
-              None => return Err("unsupported relative unit")
-            }
-            let txt = intl_driver.format_relative_time(
-              h.locale,
-              { style: h.style, numeric_always: h.numeric_always, },
-              arg_num(args, 1),
-              unit,
-            ) catch {
-              e => return Err("\{e}")
-            }
-            Ok(@HostSession.HostRet::Str(txt))
-          }
-          "listFormat" => {
-            let h = match get_intl_handle(intl_handles, args) {
-              Ok(h) => h
-              Err(e) => return Err(e)
-            }
-            let lt : @caps_intl.ListFormatType = if h.type_ == 1 {
-              Disjunction
-            } else if h.type_ == 2 {
-              Unit
-            } else {
-              Conjunction
-            }
-            let txt = intl_driver.format_list(
-              h.locale,
-              { list_type: lt, style: h.style, },
-              split_unit_sep(arg_str(args, 1)),
-            ) catch {
-              e => return Err("\{e}")
-            }
-            Ok(@HostSession.HostRet::Str(txt))
-          }
-          "displayOf" => {
-            let h = match get_intl_handle(intl_handles, args) {
-              Ok(h) => h
-              Err(e) => return Err(e)
-            }
-            let dk : @caps_intl.DisplayNameKind = match arg_int(args, 1) {
-              1 => Region
-              2 => Script
-              3 => Currency
-              4 => Calendar
-              5 => DateTimeField
-              _ => Language
-            }
-            let res = intl_driver.display_name(
-              h.locale,
-              { kind: dk, style: h.style, fallback_none: false, },
-              arg_str(args, 2),
-            ) catch {
-              e => return Err("\{e}")
-            }
-            Ok(@HostSession.HostRet::Str(res.unwrap_or("")))
-          }
-          "canonicalLocale" => {
-            let loc = @caps_intl.parse_bcp47(arg_str(args, 0)) catch {
-              e => return Err("\{e}")
-            }
-            Ok(@HostSession.HostRet::Str(loc.raw))
-          }
-          "pluralCategory" => {
-            let loc = @caps_intl.parse_bcp47(arg_str(args, 0)) catch {
-              e => return Err("\{e}")
-            }
-            let cat = intl_driver.select_plural(loc, Cardinal, arg_num(args, 1)) catch {
-              e => return Err("\{e}")
-            }
-            Ok(@HostSession.HostRet::Str(cat.as_str()))
-          }
-          "segmentWords" => {
-            let loc = @caps_intl.parse_bcp47(arg_str(args, 0)) catch {
-              e => return Err("\{e}")
-            }
-            let bounds = segmenter.boundaries(Word, loc, arg_str(args, 1)) catch {
-              e => return Err("\{e}")
-            }
-            Ok(@HostSession.HostRet::Int(bounds.length()))
-          }
-          _ => Err("unknown intl op: \{op}")
-        }
-      },
-    )
-    (svc, None)
-  }) catch {
-    e => return Err("install intl cap failed: \{e}")
-  }
-  Ok(())
 }
 
 ///|
