@@ -79,8 +79,12 @@ test "extension_of: two sessions share a driver without id collisions" {
 ///|
 test "hotkeys_extension: two sessions share a driver; unregisterAll and reload stay per session" {
   let hd = @caps_hotkeys.MemoryHotkeyDriver::new()
-  let a = caps_boot([extension_of(@caps_hotkeys.hotkeys_cap_mount(driver=Some(hd)))])
-  let b = caps_boot([extension_of(@caps_hotkeys.hotkeys_cap_mount(driver=Some(hd)))])
+  let a = caps_boot([
+    extension_of(@caps_hotkeys.hotkeys_cap_mount(driver=Some(hd))),
+  ])
+  let b = caps_boot([
+    extension_of(@caps_hotkeys.hotkeys_cap_mount(driver=Some(hd))),
+  ])
   assert_eq(caps_eval(a, "__host.hotkeys.register('main', 'Ctrl+1')"), "Ctrl+1")
   assert_eq(caps_eval(b, "__host.hotkeys.register('main', 'Ctrl+2')"), "Ctrl+2")
   assert_eq(caps_eval(b, "__host.hotkeys.register('b2', 'Ctrl+3')"), "Ctrl+3")
@@ -970,8 +974,7 @@ test "extensions_of_session inherits PrimaryWindowHooks and monotonic_nanos from
   )
   let signed_g = caps_boot([signed_ext])
   let blocked_msg = caps_eval(
-    signed_g,
-    "try { requireNativeModule('signed_mod'); 'OK'; } catch (e) { String(e.message || e); }",
+    signed_g, "try { requireNativeModule('signed_mod'); 'OK'; } catch (e) { String(e.message || e); }",
   )
   assert_true(blocked_msg.contains("sha256 mismatch"))
   signed_g.close()
@@ -1056,8 +1059,7 @@ test "extensions_of_session mounts crypto, window, and db lazily with CapSession
   .unwrap()
   .apply(Dimensions({ width: 900.0, height: 700.0, scale: 2.0, }))
   let info1 = caps_eval(
-    s,
-    "(() => { const w = JSON.parse(__host.window.info()); return w.width + 'x' + w.height + '@' + w.scale; })()",
+    s, "(() => { const w = JSON.parse(__host.window.info()); return w.width + 'x' + w.height + '@' + w.scale; })()",
   )
   assert_eq(info1, "900x700@2")
 
@@ -1119,22 +1121,19 @@ test "extensions_of_session mounts fs, sys, locale, device, and audio lazily wit
 }
 
 ///|
-priv struct MockCoreCapTransport {
+priv struct MockCoreCapDrivers {
   kv : Map[String, String]
   secrets : Map[String, String]
   panel_done : Ref[String?]
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_get(
-  self,
-  k,
-) {
+impl @caps_bundle.KvStorageDriver for MockCoreCapDrivers with fn kv_get(self, k) {
   self.kv.get(k)
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_set(
+impl @caps_bundle.KvStorageDriver for MockCoreCapDrivers with fn kv_set(
   self,
   k,
   v,
@@ -1143,7 +1142,7 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_set(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_remove(
+impl @caps_bundle.KvStorageDriver for MockCoreCapDrivers with fn kv_remove(
   self,
   k,
 ) {
@@ -1151,23 +1150,19 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_remove(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_clear(
-  self,
-) {
+impl @caps_bundle.KvStorageDriver for MockCoreCapDrivers with fn kv_clear(self) {
   self.kv.clear()
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn kv_keys(
-  self,
-) {
+impl @caps_bundle.KvStorageDriver for MockCoreCapDrivers with fn kv_keys(self) {
   let out : Array[String] = []
   self.kv.each(fn(k, _) { out.push(k) })
   out
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn secret_get(
+impl @caps_bundle.SecretStoreDriver for MockCoreCapDrivers with fn secret_get(
   self,
   k,
 ) {
@@ -1175,7 +1170,7 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn secret_get(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn secret_set(
+impl @caps_bundle.SecretStoreDriver for MockCoreCapDrivers with fn secret_set(
   self,
   k,
   v,
@@ -1185,7 +1180,7 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn secret_set(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn secret_delete(
+impl @caps_bundle.SecretStoreDriver for MockCoreCapDrivers with fn secret_delete(
   self,
   k,
 ) {
@@ -1195,7 +1190,7 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn secret_delet
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_start(
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn net_start(
   _self,
   _m,
   _b,
@@ -1204,14 +1199,12 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_start(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_poll(
-  _self,
-) {
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn net_poll(_self) {
   None
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_take_buffer(
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn net_take_buffer(
   _self,
   _h,
 ) {
@@ -1219,7 +1212,7 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_take_buf
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_cancel(
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn net_cancel(
   _self,
   _h,
 ) {
@@ -1227,21 +1220,21 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_cancel(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn net_last_error(
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn net_last_error(
   _self,
 ) {
   ""
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn has_pending_io(
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn has_pending_io(
   _self,
 ) {
   false
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_open(
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn io_open(
   _self,
   _k,
   _u,
@@ -1251,7 +1244,7 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_open(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_send_text(
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn io_send_text(
   _self,
   _h,
   _t,
@@ -1260,7 +1253,7 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_send_text
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_send_bytes(
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn io_send_bytes(
   _self,
   _h,
   _b,
@@ -1269,7 +1262,7 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_send_byte
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_close(
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn io_close(
   _self,
   _h,
   _c,
@@ -1279,14 +1272,12 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_close(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_poll(
-  _self,
-) {
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn io_poll(_self) {
   None
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_consume(
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn io_consume(
   _self,
   _r,
 ) {
@@ -1294,15 +1285,12 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_consume(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn io_bytes(
-  _self,
-  _x,
-) {
+impl @caps_bundle.NetIoDriver for MockCoreCapDrivers with fn io_bytes(_self, _x) {
   None
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_open(
+impl @caps_bundle.FilePanelDriver for MockCoreCapDrivers with fn file_panel_open(
   _self,
   _m,
 ) {
@@ -1310,7 +1298,7 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_o
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_save(
+impl @caps_bundle.FilePanelDriver for MockCoreCapDrivers with fn file_panel_save(
   _self,
   _m,
 ) {
@@ -1318,34 +1306,34 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_s
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_info(
+impl @caps_bundle.FilePanelDriver for MockCoreCapDrivers with fn file_panel_info(
   _self,
 ) {
   "ready"
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_read_bytes(
+impl @caps_bundle.FilePanelDriver for MockCoreCapDrivers with fn file_panel_read_bytes(
   _self,
   _i,
-  _o,
+  _o : Int64,
   _l,
 ) {
   b""
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_write(
+impl @caps_bundle.FilePanelDriver for MockCoreCapDrivers with fn file_panel_write(
   _self,
   _i,
-  _o,
+  _o : Int64,
   _s,
 ) {
   -1
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_poll_done(
+impl @caps_bundle.FilePanelDriver for MockCoreCapDrivers with fn file_panel_poll_done(
   self,
 ) {
   let out = self.panel_done.val
@@ -1355,14 +1343,35 @@ impl @caps_bundle.CoreCapTransport for MockCoreCapTransport with fn file_panel_p
 
 ///|
 test "extensions_of_session mounts origin, defaults, secrets, net, io, files (raw filePanel), and ecosystem lazily" {
-  let transport : MockCoreCapTransport = {
+  let transport : MockCoreCapDrivers = {
     kv: Map([]),
     secrets: Map([]),
     panel_done: { val: Some("ready"), },
   }
+  let core = @caps_bundle.CoreCapHooks::from_drivers(
+    kv=transport,
+    secrets=transport,
+    net_io=transport,
+    file_panel=transport,
+    clipboard=@caps_clipboard.MemoryClipboardDriver::new(),
+    sys_info=fn() {
+      {
+        platform: "mock-os",
+        arch: "arm64",
+        hostname: "localhost",
+        locale: "en-US",
+        os_version: "",
+        cpu_count: 1,
+      }
+    },
+  )
   let cap_session = @cap_session.CapSession::new({
     ..@caps_bundle.NativeCapBundle::memory(),
-    transport: Some(transport),
+    core,
+    kv_storage: Some(transport),
+    secret_store: Some(transport),
+    net_io: Some(transport),
+    file_panel: Some(transport),
   })
   let exts = extensions_of_session(cap_session)
   let g = caps_boot(exts, app_id="transport-app")
@@ -1377,8 +1386,7 @@ test "extensions_of_session mounts origin, defaults, secrets, net, io, files (ra
 
   ignore(
     caps_eval(
-      g,
-      "globalThis.__panelLog = []; globalThis.__hostEvent = (ch, pl) => globalThis.__panelLog.push(ch + ':' + pl); ''",
+      g, "globalThis.__panelLog = []; globalThis.__hostEvent = (ch, pl) => globalThis.__panelLog.push(ch + ':' + pl); ''",
     ),
   )
   caps_step(g, 16.0)
@@ -1406,6 +1414,140 @@ test "extensions_of_session mounts origin, defaults, secrets, net, io, files (ra
   let _ = cap_session.host(@cap_session.io_slot).unwrap()
   let _ = cap_session.host(@cap_session.files_slot).unwrap()
   let _ = cap_session.host(@cap_session.ecosystem_slot).unwrap()
+  g.close()
+}
+
+///|
+priv struct MockLargeOffsetFilePanel {
+  last_read_offset : Ref[Int64]
+  last_write_offset : Ref[Int64]
+  payload : Bytes
+}
+
+///|
+impl @caps_bundle.FilePanelDriver for MockLargeOffsetFilePanel with fn file_panel_open(
+  _self,
+  _mode,
+) {
+  "{\"opened\":true}"
+}
+
+///|
+impl @caps_bundle.FilePanelDriver for MockLargeOffsetFilePanel with fn file_panel_save(
+  _self,
+  _mode,
+) {
+  "{\"opened\":true}"
+}
+
+///|
+impl @caps_bundle.FilePanelDriver for MockLargeOffsetFilePanel with fn file_panel_info(
+  _self,
+) {
+  "[{\"name\":\"big.bin\",\"size\":5000000017}]"
+}
+
+///|
+impl @caps_bundle.FilePanelDriver for MockLargeOffsetFilePanel with fn file_panel_read_bytes(
+  self,
+  _index,
+  offset,
+  length,
+) {
+  self.last_read_offset.val = offset
+  let start = if offset >= 5_000_000_000L {
+    (offset - 5_000_000_000L).to_int()
+  } else {
+    offset.to_int()
+  }
+  if start < 0 || start >= self.payload.length() || length <= 0 {
+    return b""
+  }
+  let end = (start + length).min(self.payload.length())
+  self.payload[start:end].to_owned()
+}
+
+///|
+impl @caps_bundle.FilePanelDriver for MockLargeOffsetFilePanel with fn file_panel_write(
+  self,
+  _index,
+  offset,
+  data,
+) {
+  self.last_write_offset.val = offset
+  data.length()
+}
+
+///|
+impl @caps_bundle.FilePanelDriver for MockLargeOffsetFilePanel with fn file_panel_poll_done(
+  _self,
+) {
+  None
+}
+
+///|
+test "files.readBytes and files.readBytesInto support Int53 offsets and zero-copy Uint8Array mutation in Hermes" {
+  let panel : MockLargeOffsetFilePanel = {
+    last_read_offset: { val: 0L, },
+    last_write_offset: { val: 0L, },
+    payload: b"LARGE-OFFSET-DATA",
+  }
+  let transport : MockCoreCapDrivers = {
+    kv: Map([]),
+    secrets: Map([]),
+    panel_done: { val: None, },
+  }
+  let core = @caps_bundle.CoreCapHooks::from_drivers(
+    kv=transport,
+    secrets=transport,
+    net_io=transport,
+    file_panel=panel,
+    clipboard=@caps_clipboard.MemoryClipboardDriver::new(),
+    sys_info=fn() {
+      {
+        platform: "mock-os",
+        arch: "arm64",
+        hostname: "localhost",
+        locale: "en-US",
+        os_version: "",
+        cpu_count: 1,
+      }
+    },
+  )
+  let cap_session = @cap_session.CapSession::new({
+    ..@caps_bundle.NativeCapBundle::memory(platform="mock-os"),
+    core,
+    file_panel: Some(panel),
+  })
+  let exts = extensions_of_session(cap_session)
+  let g = caps_boot(exts, app_id="files-readbytesinto-app")
+  let res = caps_eval(
+    g,
+    (
+      #|(() => {
+      #|  const dec = new TextDecoder();
+      #|  const off = 5000000000;
+      #|  const headNormal = dec.decode(new Uint8Array(__host.files.readBytes(0, 0, 5)));
+      #|  const headLarge = dec.decode(new Uint8Array(__host.files.readBytes(0, off, 5)));
+      #|  const dest = new Uint8Array(6);
+      #|  const alias = dest;
+      #|  const n0 = __host.files.readBytesInto(0, 6, dest);
+      #|  const part0 = dec.decode(alias.subarray(0, n0));
+      #|  dest.fill(0);
+      #|  const n1 = __host.files.readBytesInto(0, off + 6, dest);
+      #|  const part1 = dec.decode(alias.subarray(0, n1));
+      #|  const n2 = __host.files.readBytesInto(0, off + 13, dest);
+      #|  const part2 = dec.decode(alias.subarray(0, n2));
+      #|  const written = __host.files.write(0, off + 2, "ok");
+      #|  let badThrown = false;
+      #|  try { __host.files.readBytesInto(0, off, 123); } catch (_) { badThrown = true; }
+      #|  return [headNormal, headLarge, n0, part0, n1, part1, n2, part2, written, badThrown].join("|");
+      #|})()
+    ),
+  )
+  assert_eq(res, "LARGE|LARGE|6|OFFSET|6|OFFSET|4|DATA|2|true")
+  assert_eq(panel.last_read_offset.val, 5_000_000_013L)
+  assert_eq(panel.last_write_offset.val, 5_000_000_002L)
   g.close()
 }
 
@@ -1454,10 +1596,7 @@ test "extensions_of_session with close_on_destroy=false clears runtime hooks whe
   let g = caps_boot(exts, app_id="ephemeral.guest.id")
   // Trigger runtime_app_id and fallback_dimensions through mounted caps while live.
   assert_eq(
-    caps_eval(
-      g,
-      "JSON.parse(__host.origin.info()).origin",
-    ),
+    caps_eval(g, "JSON.parse(__host.origin.info()).origin"),
     "ephemeral.guest.id",
   )
   g.close()
@@ -1531,11 +1670,15 @@ test "napi_addon_extensions rejects duplicates and missing sha256 reader, and ve
   }
   let abc_sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
   assert_true(
-    verify_file_sha256("sha256:" + abc_sha256.to_upper(), read_fn)("/hello.node")
+    verify_file_sha256("sha256:" + abc_sha256.to_upper(), read_fn)(
+      "/hello.node",
+    )
     is Ok(_),
   )
   assert_true(verify_file_sha256("0000", read_fn)("/hello.node") is Err(_))
-  assert_true(verify_file_sha256(abc_sha256, read_fn)("/missing.node") is Err(_))
+  assert_true(
+    verify_file_sha256(abc_sha256, read_fn)("/missing.node") is Err(_),
+  )
   // Reject empty paths, bare filenames without path separators, malformed sha256, and unsigned addons under require_sha256=true.
   assert_true(
     napi_addon_extensions([NapiAddonSpec::new(name="empty_path", path="")])
@@ -1574,7 +1717,10 @@ test "napi_addon_extensions rejects duplicates and missing sha256 reader, and ve
           path="/hello.node",
           sha256="sha256:" + abc_sha256,
         ),
-        NapiAddonSpec::new(name="static_ok", static_symbol="napi_register_missing_sym"),
+        NapiAddonSpec::new(
+          name="static_ok",
+          static_symbol="napi_register_missing_sym",
+        ),
       ],
       read_file=read_fn,
       require_sha256=true,
@@ -1665,7 +1811,10 @@ test "napi_addon_extensions rejects duplicates and missing sha256 reader, and ve
     Err(e) => fail("unexpected dual_unsigned err: \{e}")
   }
   // Static unknown symbol fails closed at guest mount/install time when no path is supplied.
-  let static_bad_ext = napi_addon_extension("bad_static", static_symbol="napi_no_such_symbol")
+  let static_bad_ext = napi_addon_extension(
+    "bad_static",
+    static_symbol="napi_no_such_symbol",
+  )
   let boot_res = try {
     let g = caps_boot([static_bad_ext])
     g.close()

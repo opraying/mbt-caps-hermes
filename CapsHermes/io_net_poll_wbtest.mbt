@@ -11,64 +11,7 @@ priv struct MockPollTransport {
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn kv_get(_s, _k) {
-  None
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn kv_set(
-  _s,
-  _k,
-  _v,
-) {
-  ()
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn kv_remove(
-  _s,
-  _k,
-) {
-  ()
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn kv_clear(_s) {
-  ()
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn kv_keys(_s) {
-  []
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn secret_get(
-  _s,
-  _k,
-) {
-  Ok(None)
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn secret_set(
-  _s,
-  _k,
-  _v,
-) {
-  Ok(())
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn secret_delete(
-  _s,
-  _k,
-) {
-  Ok(false)
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn net_start(
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn net_start(
   _s,
   _m,
   _b,
@@ -77,7 +20,7 @@ impl @caps_bundle.CoreCapTransport for MockPollTransport with fn net_start(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn net_poll(self) {
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn net_poll(self) {
   if self.net_polled.val {
     None
   } else {
@@ -87,7 +30,7 @@ impl @caps_bundle.CoreCapTransport for MockPollTransport with fn net_poll(self) 
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn net_take_buffer(
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn net_take_buffer(
   _s,
   id,
 ) {
@@ -99,29 +42,22 @@ impl @caps_bundle.CoreCapTransport for MockPollTransport with fn net_take_buffer
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn net_cancel(
-  _s,
-  _h,
-) {
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn net_cancel(_s, _h) {
   ()
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn net_last_error(
-  _s,
-) {
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn net_last_error(_s) {
   ""
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn has_pending_io(
-  _s,
-) {
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn has_pending_io(_s) {
   false
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_open(
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn io_open(
   _s,
   _k,
   _u,
@@ -131,7 +67,7 @@ impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_open(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_send_text(
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn io_send_text(
   _s,
   _h,
   _t,
@@ -140,7 +76,7 @@ impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_send_text(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_send_bytes(
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn io_send_bytes(
   _s,
   _h,
   _b,
@@ -149,7 +85,7 @@ impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_send_bytes(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_close(
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn io_close(
   _s,
   _h,
   _c,
@@ -159,7 +95,7 @@ impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_close(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_poll(self) {
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn io_poll(self) {
   if self.io_polled.val {
     None
   } else {
@@ -169,18 +105,12 @@ impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_poll(self) {
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_consume(
-  _s,
-  _r,
-) {
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn io_consume(_s, _r) {
   ()
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_bytes(
-  _s,
-  id,
-) {
+impl @caps_bundle.NetIoDriver for MockPollTransport with fn io_bytes(_s, id) {
   if id == 9 {
     Some(b"WS-FRAME")
   } else {
@@ -189,66 +119,33 @@ impl @caps_bundle.CoreCapTransport for MockPollTransport with fn io_bytes(
 }
 
 ///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn file_panel_open(
-  _s,
-  _m,
-) {
-  ""
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn file_panel_save(
-  _s,
-  _m,
-) {
-  ""
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn file_panel_info(
-  _s,
-) {
-  ""
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn file_panel_read_bytes(
-  _s,
-  _i,
-  _o,
-  _l,
-) {
-  b""
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn file_panel_write(
-  _s,
-  _i,
-  _o,
-  _b,
-) {
-  -1
-}
-
-///|
-impl @caps_bundle.CoreCapTransport for MockPollTransport with fn file_panel_poll_done(
-  _s,
-) {
-  None
-}
-
-///|
 test "net.pollPacket and io.pollPacket emit valid HLT1 packets with inline blobs" {
   let transport : MockPollTransport = {
     net_polled: { val: false, },
     io_polled: { val: false, },
   }
+  let core = @caps_bundle.CoreCapHooks::from_drivers(
+    kv=@caps_bundle.MemoryKvStorageDriver::new(),
+    secrets=@caps_bundle.MemorySecretStoreDriver::new(),
+    net_io=transport,
+    clipboard=@caps_clipboard.MemoryClipboardDriver::new(),
+    sys_info=fn() {
+      {
+        platform: "test",
+        arch: "arm64",
+        hostname: "localhost",
+        locale: "en-US",
+        os_version: "",
+        cpu_count: 1,
+      }
+    },
+  )
   let g = caps_boot(
     extensions_of_session(
       @cap_session.CapSession::new({
         ..@caps_bundle.NativeCapBundle::default(),
-        transport: Some(transport),
+        core,
+        net_io: Some(transport),
       }),
     ),
   )
@@ -345,9 +242,10 @@ test "audio.commitBatch executes batched graph/param commands in one JSI crossin
 test "extensions_of_session(CapSession::new(bundle)) mounts NativeCapBundle drivers into GuestSession" {
   let bundle = @caps_bundle.NativeCapBundle::memory(platform="test")
   bundle.clipboard.write_text("from-bundle-init")
-  let scope = @cap_session.SessionScope::new(
-    primary_window={ ..@cap_session.PrimaryWindowHooks::noop(), title: "BundleTest" },
-  )
+  let scope = @cap_session.SessionScope::new(primary_window={
+    ..@cap_session.PrimaryWindowHooks::noop(),
+    title: "BundleTest",
+  })
   let g = caps_boot(
     extensions_of_session(@cap_session.CapSession::new(bundle, scope~)),
   )
