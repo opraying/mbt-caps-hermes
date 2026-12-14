@@ -21,6 +21,7 @@ pub fn extension_of_erased(
   cap : @cap_mount.AnyMountedCap,
   manage_lifecycle~ : Bool = true,
   install_prelude? : (@HostSession.Session) -> Result[Unit, String],
+  on_install? : (@extension.ExtensionContext) -> Unit,
 ) -> @extension.EngineExtension {
   let ns = cap.ns
   let helper_spec = cap_helper_spec_erased(cap)
@@ -67,6 +68,9 @@ pub fn extension_of_erased(
     ns,
     install=fn(session, ctx) {
       router.val = Some(ctx.host_events)
+      if on_install is Some(f) {
+        f(ctx)
+      }
       if cap.eager {
         (cap.ensure_live)()
       }
@@ -191,8 +195,14 @@ pub fn[H] extension_of(
   mount : @cap_mount.CapMount[H],
   manage_lifecycle~ : Bool = true,
   install_prelude? : (@HostSession.Session) -> Result[Unit, String],
+  on_install? : (@extension.ExtensionContext) -> Unit,
 ) -> @extension.EngineExtension {
-  extension_of_erased(mount.erase(), manage_lifecycle~, install_prelude?)
+  extension_of_erased(
+    mount.erase(),
+    manage_lifecycle~,
+    install_prelude?,
+    on_install?,
+  )
 }
 
 ///|
@@ -270,6 +280,17 @@ pub fn extensions_of_session(
       install=fn(_vm, ctx) {
         router.val = Some(ctx.host_events)
         installed.val = true
+        session.set_fallback_dimensions(
+          Some(fn() {
+            match ctx.device {
+              Some(hub) => {
+                let d = hub.state().dimensions
+                (d.width, d.height, d.scale)
+              }
+              None => (0.0, 0.0, ctx.scale)
+            }
+          }),
+        )
         Ok(())
       },
       on_begin_frame=fn() {

@@ -1034,3 +1034,67 @@ test "extensions_of_session mounts clipboard and intl lazily with CapSession slo
   assert_eq(caps_eval(g, "__host.clipboard.read()"), "from-mbt-slot")
   g.close()
 }
+
+///|
+test "extensions_of_session mounts crypto, window, and db lazily with CapSession slot parity and live dimensions" {
+  let cap_session = @cap_session.CapSession::memory()
+  let mock = @HostTesting.MockNativeHost::new(
+    viewport_w=500.0,
+    viewport_h=300.0,
+  )
+  let exts = build_caps_extensions(
+    config=CapsExtensionsConfig::default(session=Some(cap_session)),
+  )
+  let s = match
+    @guest_session.GuestSession::mount(
+      mock.host_ops(),
+      Source(code="", source_url="test://sess-tier1.js", typescript=false),
+      config=@guest_session.GuestConfig::new(
+        app_id="sess-tier1",
+        extensions=exts,
+        realm_floor=None,
+      ),
+    ) {
+    Ok(s) => s
+    Err(e) => fail(e.to_string())
+  }
+  assert_false(s.vm.is_cap_materialized("crypto"))
+  assert_false(s.vm.is_cap_materialized("window"))
+  assert_false(s.vm.is_cap_materialized("db"))
+
+  let res = caps_eval(
+    s,
+    (
+      #|(() => {
+      #|  const hex = __host.crypto.sha256Hex("abc");
+      #|  const info0 = JSON.parse(__host.window.info());
+      #|  const dh = __host.db.open(":memory:");
+      #|  __host.db.exec(dh, "CREATE TABLE kv (k TEXT, v BLOB);");
+      #|  __host.db.query(dh, "INSERT INTO kv VALUES (?, ?);", JSON.stringify(["k1", {"$i": 0}]), new Uint8Array([1, 2, 3, 4]));
+      #|  const rows = JSON.parse(__host.db.query(dh, "SELECT k, v FROM kv WHERE k = ?", JSON.stringify(["k1"])));
+      #|  const raw = new Uint8Array(__host.db.takeBlobBytes(0, 4));
+      #|  return hex.slice(0, 8) + "|" + info0.width + "x" + info0.height + "|" + rows.rows[0][0] + ":" + raw.length;
+      #|})()
+    ),
+  )
+  assert_eq(res, "ba7816bf|500x300|k1:4")
+  assert_true(s.vm.is_cap_materialized("crypto"))
+  assert_true(s.vm.is_cap_materialized("window"))
+  assert_true(s.vm.is_cap_materialized("db"))
+
+  s
+  .device_hub()
+  .unwrap()
+  .apply(Dimensions({ width: 900.0, height: 700.0, scale: 2.0, }))
+  let info1 = caps_eval(
+    s,
+    "(() => { const w = JSON.parse(__host.window.info()); return w.width + 'x' + w.height + '@' + w.scale; })()",
+  )
+  assert_eq(info1, "900x700@2")
+
+  let _ = cap_session.host(@cap_session.crypto_slot).unwrap()
+  let _ = cap_session.host(@cap_session.window_slot).unwrap()
+  let db_host = cap_session.host(@cap_session.db_slot).unwrap()
+  assert_true(db_host.last_error(1) == "")
+  s.close()
+}

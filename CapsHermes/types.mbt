@@ -120,6 +120,46 @@ pub fn CapsExtensionsConfig::default(
 }
 
 ///|
+fn primary_window_from_config(
+  cfg : CapsExtensionsConfig,
+) -> @cap_session.PrimaryWindowHooks {
+  {
+    window_id: "main",
+    title: cfg.title,
+    chrome: @caps_window.WindowChromeState::default(
+      titlebar_style=cfg.titlebar_style,
+      window_chrome=cfg.window_chrome,
+      window_material=cfg.window_material,
+      transparent=cfg.transparent,
+    ),
+    set_title: cfg.window_set_title.unwrap_or(fn(_) { () }),
+    resize: cfg.window_resize.unwrap_or(fn(_, _) { () }),
+    minimize: cfg.window_minimize.unwrap_or(fn() { () }),
+    toggle_maximize: cfg.window_toggle_maximize.unwrap_or(fn() { () }),
+    start_drag: cfg.window_start_drag.unwrap_or(fn() { () }),
+    close: cfg.window_close.unwrap_or(fn() { () }),
+    configure_chrome: cfg.window_configure.unwrap_or(fn(_) { () }),
+    dimensions: fn() { (0.0, 0.0, 0.0) },
+  }
+}
+
+///|
+fn has_custom_window_config(cfg : CapsExtensionsConfig) -> Bool {
+  cfg.window_set_title is Some(_) ||
+  cfg.window_start_drag is Some(_) ||
+  cfg.window_minimize is Some(_) ||
+  cfg.window_toggle_maximize is Some(_) ||
+  cfg.window_close is Some(_) ||
+  cfg.window_resize is Some(_) ||
+  cfg.window_configure is Some(_) ||
+  cfg.title != "App" ||
+  cfg.titlebar_style != "" ||
+  cfg.window_chrome is Some(_) ||
+  cfg.window_material is Some(_) ||
+  cfg.transparent
+}
+
+///|
 /// Bundle holding all standard `opraying/caps/*` `EngineExtension` instances plus
 /// direct host accessors for tests and platform event forwarding.
 pub struct CapsExtensionsBundle {
@@ -237,18 +277,6 @@ pub fn CapsExtensionsBundle::new(
       fs_root=eff_config.fs_root,
       fs_disk=eff_config.fs_disk,
     ),
-    crypto_extension(
-      sha256=eff_config.sha256,
-      random_bytes=eff_config.random_bytes,
-      crypto_driver=Some(eff_config.bundle.crypto),
-      prelude=eff_config.preludes.webcrypto,
-    ),
-    db_extension(
-      db_driver=Some(eff_config.bundle.sqlite),
-      data_dir=eff_config.data_dir,
-      fs_disk=eff_config.fs_disk,
-    ),
-    window_extension(eff_config),
     audio_extension(
       audio_driver=Some(eff_config.bundle.audio),
       audio_codec=Some(eff_config.bundle.audio_codec),
@@ -260,14 +288,42 @@ pub fn CapsExtensionsBundle::new(
     sys_extension(eff_config),
   ]
   let cap_session = match config.session {
-    Some(s) => s
-    None => @cap_session.CapSession::new(eff_config.bundle)
+    Some(s) => {
+      if s.primary_window() is None && has_custom_window_config(eff_config) {
+        s.set_primary_window(Some(primary_window_from_config(eff_config)))
+      }
+      s
+    }
+    None => {
+      let scope = @cap_session.SessionScope::new(
+        data_dir?=eff_config.data_dir,
+        fs_root?=eff_config.fs_root,
+        fs_disk?=eff_config.fs_disk,
+        primary_window=primary_window_from_config(eff_config),
+        monotonic_nanos=eff_config.monotonic_nanos,
+      )
+      @cap_session.CapSession::new(eff_config.bundle, scope~)
+    }
+  }
+  if eff_config.sha256 is Some(_) || eff_config.random_bytes is Some(_) {
+    cap_session.mount(
+      @cap_session.crypto_slot,
+      @caps_crypto.crypto_cap_mount(
+        driver=Some(eff_config.bundle.crypto),
+        sha256=eff_config.sha256,
+        random_bytes=eff_config.random_bytes,
+      ),
+    )
   }
   let session_preludes : Map[String, (@HostSession.Session) -> Result[Unit, String]] = Map([
     ("intl", intl_prelude_installer()),
   ])
   match clipboard_prelude_installer(eff_config.preludes) {
     Some(install) => session_preludes["clipboard"] = install
+    None => ()
+  }
+  match webcrypto_prelude_installer(eff_config.preludes.webcrypto) {
+    Some(install) => session_preludes["crypto"] = install
     None => ()
   }
   extensions.append(
@@ -312,22 +368,6 @@ pub fn build_caps_extensions(
 }
 
 ///|
-priv struct ConfigRandomCryptoDriver {
-  rb : (Int32) -> Result[Bytes, String]
-}
-
-///|
-impl @caps_crypto.CryptoDriver for ConfigRandomCryptoDriver with fn fill_random(
-  self,
-  len,
-) {
-  match (self.rb)(len) {
-    Ok(b) => b
-    Err(e) => raise @caps_crypto.CryptoError::OperationError(e)
-  }
-}
-
-///|
 fn release_val_quiet(v : @HermesRuntime.Value) -> Unit {
   if v.is_valid() {
     v.release() catch {
@@ -362,16 +402,4 @@ fn arg_str(args : Array[@HostSession.HostArg], idx : Int32) -> String {
     Some(Bool(b)) => if b { "true" } else { "false" }
     _ => ""
   }
-}
-
-///|
-fn bytes_to_hex_lower(b : Bytes) -> String {
-  let digits = "0123456789abcdef"
-  let sb = StringBuilder()
-  for i = 0; i < b.length(); i = i + 1 {
-    let v = b[i].to_int()
-    sb.write_char(digits[(v >> 4) & 0x0F].to_int().unsafe_to_char())
-    sb.write_char(digits[v & 0x0F].to_int().unsafe_to_char())
-  }
-  sb.to_string()
 }
