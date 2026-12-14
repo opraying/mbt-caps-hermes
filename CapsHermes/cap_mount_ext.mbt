@@ -381,8 +381,15 @@ pub fn extensions_of_session(
       },
       on_destroy=fn() {
         js_stash.clear()
-        if close_on_destroy && installed.val {
-          session.close()
+        if installed.val {
+          if close_on_destroy {
+            session.close()
+          } else {
+            session.set_runtime_app_id(None)
+            session.set_runtime_cpu_count(None)
+            session.set_fallback_dimensions(None)
+          }
+          installed.val = false
         }
       },
     ),

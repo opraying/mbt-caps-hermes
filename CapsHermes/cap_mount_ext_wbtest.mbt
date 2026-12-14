@@ -1446,3 +1446,32 @@ test "emit_channel with empty fresh preserves queued State payload" {
   emit_channel(r, Some(state_spec), "status", [])
   assert_eq(r.take_channel("status"), ["[\"ready\"]"])
 }
+
+///|
+test "extensions_of_session with close_on_destroy=false clears runtime hooks when GuestSession closes" {
+  let cap_session = @cap_session.CapSession::memory(app_id="base.app.id")
+  let exts = extensions_of_session(cap_session, close_on_destroy=false)
+  let g = caps_boot(exts, app_id="ephemeral.guest.id")
+  // Trigger runtime_app_id and fallback_dimensions through mounted caps while live.
+  assert_eq(
+    caps_eval(
+      g,
+      "JSON.parse(__host.origin.info()).origin",
+    ),
+    "ephemeral.guest.id",
+  )
+  g.close()
+  assert_false(cap_session.is_closed())
+  match cap_session.dispatch("origin", "info", []) {
+    Ok(Str(info)) => {
+      assert_true(info.contains("base.app.id"))
+      assert_false(info.contains("ephemeral.guest.id"))
+    }
+    _ => fail("expected origin info json after close")
+  }
+  match cap_session.dispatch("window", "info", []) {
+    Ok(Str(info)) => assert_true(info.contains("\"width\":0"))
+    _ => fail("expected window info json after close")
+  }
+  cap_session.close()
+}
