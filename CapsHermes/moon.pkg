@@ -4,6 +4,7 @@ import {
   "opraying/caps/CapMount" @cap_mount,
   "opraying/caps/CapSession" @cap_session,
   "opraying/caps/CapTable" @cap_table,
+  "opraying/caps/Crypto" @caps_crypto,
   "opraying/hermes/HermesRuntime",
   "opraying/hermes/HostSession",
   "moonbitlang/core/json",

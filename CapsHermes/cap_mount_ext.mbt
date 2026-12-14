@@ -587,28 +587,135 @@ fn install_cap_helpers(
 }
 
 ///|
-/// Register a dynamic `.node` addon (`path`) or static AOT N-API module
-/// (`init_fn_addr`) for `requireNativeModule(name)` on `HostSession`
+fn bytes_to_lower_hex(bytes : Bytes) -> String {
+  let digits = "0123456789abcdef"
+  let sb = StringBuilder()
+  for b in bytes {
+    let v = b.to_int()
+    sb.write_char(digits[(v >> 4) & 0xf].to_int().unsafe_to_char())
+    sb.write_char(digits[v & 0xf].to_int().unsafe_to_char())
+  }
+  sb.to_string()
+}
+
+///|
+/// Build a fail-closed SHA-256 pre-`dlopen` verifier over any host byte reader.
+pub fn verify_file_sha256(
+  expected_hex : String,
+  read_file : (String) -> Result[Bytes, String],
+) -> (String) -> Result[Unit, String] {
+  let expected = expected_hex.to_lower()
+  fn(path : String) {
+    if expected.is_empty() {
+      return Err("napi addon \{path}: empty expected sha256")
+    }
+    match read_file(path) {
+      Ok(raw) => {
+        let actual = bytes_to_lower_hex(@caps_crypto.sha256_bytes(raw))
+        if actual == expected {
+          Ok(())
+        } else {
+          Err("napi addon \{path} sha256 mismatch: expected \{expected}, got \{actual}")
+        }
+      }
+      Err(e) => Err("napi addon \{path} read failed: \{e}")
+    }
+  }
+}
+
+///|
+/// Declarative N-API addon descriptor consumed by `napi_addon_extensions`.
+pub(all) struct NapiAddonSpec {
+  name : String
+  path : String?
+  static_symbol : String?
+  sha256 : String?
+}
+
+///|
+pub fn NapiAddonSpec::new(
+  name~ : String,
+  path? : String,
+  static_symbol? : String,
+  sha256? : String,
+) -> NapiAddonSpec {
+  { name, path, static_symbol, sha256, }
+}
+
+///|
+/// Register a dynamic `.node` addon (`path`), linked AOT symbol (`static_symbol`),
+/// or pointer (`init_fn_addr`) for `requireNativeModule(name)` on `HostSession`
 /// (automatically preserved across `Session::reload`).
 pub fn napi_addon_extension(
   name : String,
   path? : String,
   init_fn_addr? : UInt64,
+  static_symbol? : String,
   verify? : (String) -> Result[Unit, String],
 ) -> @extension.EngineExtension {
   @extension.EngineExtension::new("napi:\{name}", install=fn(session, _ctx) {
-    match (init_fn_addr, path) {
-      (Some(addr), _) =>
+    match (init_fn_addr, static_symbol, path) {
+      (Some(addr), _, _) =>
         session.register_napi_module(name, addr) catch {
           e => return Err("register napi module \{name} failed: \{e}")
         }
-      (None, Some(p)) =>
+      (None, Some(sym), _) =>
+        session.register_static_napi_module(name, sym) catch {
+          e => return Err("register static napi module \{name} (\{sym}) failed: \{e}")
+        }
+      (None, None, Some(p)) =>
         session.register_napi_addon(name, p, verify=verify) catch {
           e => return Err("register napi addon \{name} failed: \{e}")
         }
-      (None, None) =>
-        return Err("napi addon \{name}: missing path or init_fn_addr")
+      (None, None, None) =>
+        return Err("napi addon \{name}: missing path, static_symbol, or init_fn_addr")
     }
     Ok(())
   })
+}
+
+///|
+/// Convert plugin N-API specs into `EngineExtension`s with fail-fast duplicate
+/// name rejection, `static_symbol` support, and fail-closed SHA-256 verification.
+pub fn napi_addon_extensions(
+  specs : Array[NapiAddonSpec],
+  read_file? : (String) -> Result[Bytes, String],
+) -> Result[Array[@extension.EngineExtension], String] {
+  let seen : Map[String, Bool] = Map([])
+  let out : Array[@extension.EngineExtension] = []
+  for spec in specs {
+    if spec.name == "" {
+      return Err("napi addon name must not be empty")
+    }
+    if seen.contains(spec.name) {
+      return Err("duplicate napi addon: \{spec.name}")
+    }
+    seen[spec.name] = true
+    match (spec.static_symbol, spec.path, spec.sha256) {
+      (Some(sym), _, _) if sym != "" =>
+        out.push(napi_addon_extension(spec.name, static_symbol=sym))
+      (_, Some(p), Some(digest)) =>
+        match read_file {
+          Some(rf) =>
+            out.push(
+              napi_addon_extension(
+                spec.name,
+                path=p,
+                verify=verify_file_sha256(digest, rf),
+              ),
+            )
+          None =>
+            return Err(
+              "napi addon \{spec.name} specifies sha256 without a host read_file verifier",
+            )
+        }
+      (_, Some(p), None) =>
+        out.push(napi_addon_extension(spec.name, path=p))
+      _ =>
+        return Err(
+          "napi addon \{spec.name}: missing path or static_symbol",
+        )
+    }
+  }
+  Ok(out)
 }

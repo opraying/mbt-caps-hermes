@@ -1505,3 +1505,56 @@ test "extensions_of_session overlapping non-owning GuestSessions preserve newer 
   }
   cap_session.close()
 }
+
+///|
+test "napi_addon_extensions rejects duplicates and missing sha256 reader, and verify_file_sha256 checks digests" {
+  assert_true(
+    napi_addon_extensions([
+      NapiAddonSpec::new(name="dup", path="/a.node"),
+      NapiAddonSpec::new(name="dup", path="/b.node"),
+    ])
+    is Err(_),
+  )
+  assert_true(
+    napi_addon_extensions([
+      NapiAddonSpec::new(name="signed", path="/a.node", sha256="deadbeef"),
+    ])
+    is Err(_),
+  )
+  let bytes_map : Map[String, Bytes] = Map([])
+  bytes_map["/hello.node"] = b"abc"
+  let read_fn = fn(p : String) -> Result[Bytes, String] {
+    match bytes_map.get(p) {
+      Some(b) => Ok(b)
+      None => Err("enoent")
+    }
+  }
+  let abc_sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  assert_true(verify_file_sha256(abc_sha256.to_upper(), read_fn)("/hello.node") is Ok(_))
+  assert_true(verify_file_sha256("0000", read_fn)("/hello.node") is Err(_))
+  assert_true(verify_file_sha256(abc_sha256, read_fn)("/missing.node") is Err(_))
+  assert_true(
+    napi_addon_extensions(
+      [
+        NapiAddonSpec::new(
+          name="signed_ok",
+          path="/hello.node",
+          sha256=abc_sha256,
+        ),
+        NapiAddonSpec::new(name="static_ok", static_symbol="napi_register_missing_sym"),
+      ],
+      read_file=read_fn,
+    )
+    is Ok(_),
+  )
+  // Static unknown symbol fails closed at guest mount/install time.
+  let static_bad_ext = napi_addon_extension("bad_static", static_symbol="napi_no_such_symbol")
+  let boot_res = try {
+    let g = caps_boot([static_bad_ext])
+    g.close()
+    true
+  } catch {
+    _ => false
+  }
+  assert_false(boot_res)
+}

@@ -15,7 +15,11 @@ pub fn extension_of_erased(@CapMount.AnyMountedCap, manage_lifecycle? : Bool, in
 
 pub fn extensions_of_session(@CapSession.CapSession, close_on_destroy? : Bool, preludes? : Map[String, (@HostSession.Session) -> Result[Unit, String]], web_preludes? : CapsPreludes, extra? : Array[@HermesExtension.EngineExtension]) -> Array[@HermesExtension.EngineExtension]
 
-pub fn napi_addon_extension(String, path? : String, init_fn_addr? : UInt64, verify? : (String) -> Result[Unit, String]) -> @HermesExtension.EngineExtension
+pub fn napi_addon_extension(String, path? : String, init_fn_addr? : UInt64, static_symbol? : String, verify? : (String) -> Result[Unit, String]) -> @HermesExtension.EngineExtension
+
+pub fn napi_addon_extensions(Array[NapiAddonSpec], read_file? : (String) -> Result[Bytes, String]) -> Result[Array[@HermesExtension.EngineExtension], String]
+
+pub fn verify_file_sha256(String, (String) -> Result[Bytes, String]) -> (String) -> Result[Unit, String]
 
 // Errors
 
@@ -26,6 +30,14 @@ pub(all) struct CapsPreludes {
   webaudio : Bytes?
 }
 pub fn CapsPreludes::none() -> Self
+
+pub(all) struct NapiAddonSpec {
+  name : String
+  path : String?
+  static_symbol : String?
+  sha256 : String?
+}
+pub fn NapiAddonSpec::new(name~ : String, path? : String, static_symbol? : String, sha256? : String) -> Self
 
 // Type aliases
 
