@@ -16,17 +16,59 @@ fn hermes_event_channel(ns : String, channel : String) -> String {
 }
 
 ///|
+fn release_quiet(v : @HermesRuntime.Value) -> Unit {
+  v.release() catch {
+    _ => ()
+  }
+}
+
+///|
+fn check_attached_bytes_view(
+  ctx : @HermesRuntime.CallContext,
+  out_idx : Int32,
+) -> Result[Unit, String] {
+  let v = ctx.arg_value(out_idx)
+  defer release_quiet(v)
+  let ok = v.is_bytes_view() catch { e => return Err("\{e}") }
+  if !ok {
+    return Err(
+      "expected attached ArrayBuffer, TypedArray, or DataView at arg \{out_idx}",
+    )
+  }
+  let has_buf = v.has("buffer") catch { e => return Err("\{e}") }
+  if has_buf {
+    let buf = v.get("buffer") catch { e => return Err("\{e}") }
+    defer release_quiet(buf)
+    let buf_ok = buf.is_bytes_view() catch { e => return Err("\{e}") }
+    if !buf_ok {
+      return Err(
+        "detached ArrayBuffer or invalid backing buffer at arg \{out_idx}",
+      )
+    }
+  }
+  Ok(())
+}
+
+///|
 fn make_output_buffer(
   ctx : @HermesRuntime.CallContext,
   out_idx : Int32,
 ) -> @cap_table.OutputBuffer {
   {
     byte_length: fn() {
+      match check_attached_bytes_view(ctx, out_idx) {
+        Ok(_) => ()
+        Err(msg) => return Err(msg)
+      }
       Ok(ctx.arg_byte_length(out_idx)) catch {
         e => Err("\{e}")
       }
     },
     write: fn(data) {
+      match check_attached_bytes_view(ctx, out_idx) {
+        Ok(_) => ()
+        Err(msg) => return Err(msg)
+      }
       Ok(ctx.write_output_bytes(out_idx, data)) catch {
         e => Err("\{e}")
       }

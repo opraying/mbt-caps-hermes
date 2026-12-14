@@ -1486,7 +1486,9 @@ impl @caps_bundle.FilePanelDriver for MockLargeOffsetFilePanel with fn file_pane
 }
 
 ///|
-test "files.readBytes and files.readBytesInto support Int53 offsets and zero-copy Uint8Array mutation in Hermes" {
+fn boot_large_offset_files_guest(
+  app_id : String,
+) -> (@guest_session.GuestSession[Int32], MockLargeOffsetFilePanel) raise Error {
   let panel : MockLargeOffsetFilePanel = {
     last_read_offset: { val: 0L, },
     last_write_offset: { val: 0L, },
@@ -1520,7 +1522,12 @@ test "files.readBytes and files.readBytesInto support Int53 offsets and zero-cop
     file_panel: Some(panel),
   })
   let exts = extensions_of_session(cap_session)
-  let g = caps_boot(exts, app_id="files-readbytesinto-app")
+  (caps_boot(exts, app_id~), panel)
+}
+
+///|
+test "files.readBytes and files.readBytesInto support Int53 offsets and zero-copy Uint8Array mutation in Hermes" {
+  let (g, panel) = boot_large_offset_files_guest("files-readbytesinto-app")
   let res = caps_eval(
     g,
     (
@@ -1548,6 +1555,118 @@ test "files.readBytes and files.readBytesInto support Int53 offsets and zero-cop
   assert_eq(res, "LARGE|LARGE|6|OFFSET|6|OFFSET|4|DATA|2|true")
   assert_eq(panel.last_read_offset.val, 5_000_000_013L)
   assert_eq(panel.last_write_offset.val, 5_000_000_002L)
+  g.close()
+}
+
+///|
+test "files.readBytesInto and files.readBytes reject detached buffers, invalid Int53 offsets, negative args, and honor byteOffset slices" {
+  let (g, panel) = boot_large_offset_files_guest("files-adversarial-app")
+  let res = caps_eval(
+    g,
+    (
+      #|(() => {
+      #|  const dec = new TextDecoder();
+      #|  const off = 5000000000;
+      #|  const mustThrow = (fn, prefix) => {
+      #|    try {
+      #|      fn();
+      #|      return "no-throw";
+      #|    } catch (e) {
+      #|      const msg = String(e && e.message ? e.message : e);
+      #|      if (prefix && !msg.includes(prefix)) return "unexpected:" + msg;
+      #|      return "err";
+      #|    }
+      #|  };
+      #|
+      #|  // 1. Non-zero byteOffset slice preserves surrounding sentinel bytes.
+      #|  const full = new Uint8Array(16);
+      #|  for (let i = 0; i < 4; i++) full[i] = 0xA0 + i;
+      #|  for (let i = 4; i < 10; i++) full[i] = 0x55;
+      #|  for (let i = 10; i < 16; i++) full[i] = 0xB0 + i;
+      #|  const sub = full.subarray(4, 10);
+      #|  const nSub = __host.files.readBytesInto(0, off + 6, sub);
+      #|  const headSentinelsOk =
+      #|    full[0] === 0xA0 && full[1] === 0xA1 && full[2] === 0xA2 && full[3] === 0xA3;
+      #|  const tailSentinelsOk =
+      #|    full[10] === 0xBA && full[11] === 0xBB && full[12] === 0xBC &&
+      #|    full[13] === 0xBD && full[14] === 0xBE && full[15] === 0xBF;
+      #|  const subText = dec.decode(full.subarray(4, 10));
+      #|
+      #|  // Partial EOF read into non-zero byteOffset slice leaves trailing slice bytes & sentinels intact.
+      #|  for (let i = 4; i < 10; i++) full[i] = 0x77;
+      #|  const nSubEof = __host.files.readBytesInto(0, off + 13, sub);
+      #|  const subEofText = dec.decode(full.subarray(4, 4 + nSubEof));
+      #|  const subUnwrittenOk = full[8] === 0x77 && full[9] === 0x77;
+      #|
+      #|  // 2. Zero-length Uint8Array returns 0 cleanly.
+      #|  const nZero0 = __host.files.readBytesInto(0, 0, new Uint8Array(0));
+      #|  const nZeroLarge = __host.files.readBytesInto(0, off, new Uint8Array(0));
+      #|
+      #|  // 3. Detached ArrayBuffer / TypedArray / DataView (via structuredClone transfer) rejected cleanly.
+      #|  const ab = new ArrayBuffer(8);
+      #|  const detachedView = new Uint8Array(ab);
+      #|  const detachedDataView = new DataView(ab);
+      #|  detachedView.fill(0x5A);
+      #|  const clonedAb = structuredClone(ab, { transfer: [ab] });
+      #|  const detachedViewErr = mustThrow(
+      #|    () => __host.files.readBytesInto(0, 0, detachedView),
+      #|    "bad_args:",
+      #|  );
+      #|  const detachedDataViewErr = mustThrow(
+      #|    () => __host.files.readBytesInto(0, 0, detachedDataView),
+      #|    "bad_args:",
+      #|  );
+      #|  const detachedAbErr = mustThrow(
+      #|    () => __host.files.readBytesInto(0, 0, ab),
+      #|    "bad_args:",
+      #|  );
+      #|  const clonedIntact = new Uint8Array(clonedAb).every((b) => b === 0x5A);
+      #|
+      #|  // 4. Negative index or negative offset on files.readBytesInto rejected cleanly.
+      #|  const guardBuf = new Uint8Array([9, 8, 7, 6]);
+      #|  const negIdxErr = mustThrow(
+      #|    () => __host.files.readBytesInto(-1, 0, guardBuf),
+      #|    "bad_args:",
+      #|  );
+      #|  const negOffErr = mustThrow(
+      #|    () => __host.files.readBytesInto(0, -1, guardBuf),
+      #|    "bad_args:",
+      #|  );
+      #|  const negZeroIdxErr = mustThrow(
+      #|    () => __host.files.readBytesInto(-1, 0, new Uint8Array(0)),
+      #|    "bad_args:",
+      #|  );
+      #|  const negZeroOffErr = mustThrow(
+      #|    () => __host.files.readBytesInto(0, -1, new Uint8Array(0)),
+      #|    "bad_args:",
+      #|  );
+      #|  const guardIntact =
+      #|    guardBuf[0] === 9 && guardBuf[1] === 8 && guardBuf[2] === 7 && guardBuf[3] === 6;
+      #|
+      #|  // 5. Invalid Int53 offsets on files.readBytes and files.readBytesInto rejected cleanly.
+      #|  const badOffsets = [9007199254740992, 1.5, NaN, Infinity, -Infinity];
+      #|  const badReadBytes = badOffsets.map((x) =>
+      #|    mustThrow(() => __host.files.readBytes(0, x, 4), "bad_args:")
+      #|  );
+      #|  const badReadBytesInto = badOffsets.map((x) =>
+      #|    mustThrow(() => __host.files.readBytesInto(0, x, guardBuf), "bad_args:")
+      #|  );
+      #|
+      #|  return [
+      #|    nSub, headSentinelsOk, tailSentinelsOk, subText,
+      #|    nSubEof, subEofText, subUnwrittenOk,
+      #|    nZero0, nZeroLarge,
+      #|    ab.byteLength === 0, detachedViewErr, detachedDataViewErr, detachedAbErr, clonedIntact,
+      #|    negIdxErr, negOffErr, negZeroIdxErr, negZeroOffErr, guardIntact,
+      #|    badReadBytes.join(","), badReadBytesInto.join(","),
+      #|  ].join("|");
+      #|})()
+    ),
+  )
+  assert_eq(
+    res, "6|true|true|OFFSET|4|DATA|true|0|0|true|err|err|err|true|err|err|err|err|true|err,err,err,err,err|err,err,err,err,err",
+  )
+  assert_eq(panel.last_read_offset.val, 5_000_000_013L)
   g.close()
 }
 
