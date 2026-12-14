@@ -266,14 +266,7 @@ pub fn CapsExtensionsBundle::new(
   let dnd_box : Ref[@caps_desktop_io.DndHost?] = {
     val: Some(eff_config.bundle.dnd_host),
   }
-  let extensions : Array[@extension.EngineExtension] = [
-    storage_extension(eff_config),
-    secrets_extension(eff_config),
-    net_extension(eff_config),
-    io_extension(eff_config),
-    file_panel_extension(eff_config),
-    ecosystem_caps_extension(eff_config),
-  ]
+  let extensions : Array[@extension.EngineExtension] = []
   let cap_session = match config.session {
     Some(s) => {
       if s.primary_window() is None && has_custom_window_config(eff_config) {
@@ -339,8 +332,17 @@ pub fn CapsExtensionsBundle::new(
       ),
     )
   }
+  if eff_config.ecosystem_dispatcher is Some(_) {
+    cap_session.mount(
+      @cap_session.ecosystem_slot,
+      @cap_session.ecosystem_cap_mount(
+        fallback=eff_config.ecosystem_dispatcher,
+      ),
+    )
+  }
   let session_preludes : Map[String, (@HostSession.Session) -> Result[Unit, String]] = Map([
     ("intl", intl_prelude_installer()),
+    ("ecosystem", ecosystem_prelude_installer()),
   ])
   match clipboard_prelude_installer(eff_config.preludes) {
     Some(install) => session_preludes["clipboard"] = install
@@ -401,24 +403,5 @@ fn release_val_quiet(v : @HermesRuntime.Value) -> Unit {
     v.release() catch {
       _ => ()
     }
-  }
-}
-
-///|
-fn arg_int(args : Array[@HostSession.HostArg], idx : Int32) -> Int32 {
-  match args.get(idx) {
-    Some(Number(n)) => n.to_int()
-    Some(Bool(b)) => if b { 1 } else { 0 }
-    _ => 0
-  }
-}
-
-///|
-fn arg_str(args : Array[@HostSession.HostArg], idx : Int32) -> String {
-  match args.get(idx) {
-    Some(Str(s)) => s
-    Some(Number(n)) => n.to_string()
-    Some(Bool(b)) => if b { "true" } else { "false" }
-    _ => ""
   }
 }

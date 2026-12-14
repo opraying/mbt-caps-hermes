@@ -1150,3 +1150,296 @@ test "extensions_of_session mounts fs, sys, locale, device, and audio lazily wit
   assert_eq(a_host.host().last_error(), "")
   g.close()
 }
+
+///|
+priv struct HermesWave15Transport {
+  kv : Map[String, String]
+  secrets : Map[String, String]
+  panel_done : Ref[String?]
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_get(
+  self,
+  k,
+) {
+  self.kv.get(k)
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_set(
+  self,
+  k,
+  v,
+) {
+  self.kv.set(k, v)
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_remove(
+  self,
+  k,
+) {
+  self.kv.remove(k)
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_clear(
+  self,
+) {
+  self.kv.clear()
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn kv_keys(
+  self,
+) {
+  let out : Array[String] = []
+  self.kv.each(fn(k, _) { out.push(k) })
+  out
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn secret_get(
+  self,
+  k,
+) {
+  Ok(self.secrets.get(k))
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn secret_set(
+  self,
+  k,
+  v,
+) {
+  self.secrets.set(k, v)
+  Ok(())
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn secret_delete(
+  self,
+  k,
+) {
+  let had = self.secrets.contains(k)
+  self.secrets.remove(k)
+  Ok(had)
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_start(
+  _self,
+  _m,
+  _b,
+) {
+  -1
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_poll(
+  _self,
+) {
+  None
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_take_buffer(
+  _self,
+  _h,
+) {
+  None
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_cancel(
+  _self,
+  _h,
+) {
+  ()
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn net_last_error(
+  _self,
+) {
+  ""
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn has_pending_io(
+  _self,
+) {
+  false
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_open(
+  _self,
+  _k,
+  _u,
+  _m,
+) {
+  -1
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_send_text(
+  _self,
+  _h,
+  _t,
+) {
+  ()
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_send_bytes(
+  _self,
+  _h,
+  _b,
+) {
+  ()
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_close(
+  _self,
+  _h,
+  _c,
+  _r,
+) {
+  ()
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_poll(
+  _self,
+) {
+  None
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_consume(
+  _self,
+  _r,
+) {
+  ()
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn io_bytes(
+  _self,
+  _x,
+) {
+  None
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_open(
+  _self,
+  _m,
+) {
+  "{\"opened\":true}"
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_save(
+  _self,
+  _m,
+) {
+  "{\"opened\":true}"
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_info(
+  _self,
+) {
+  "ready"
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_read_bytes(
+  _self,
+  _i,
+  _o,
+  _l,
+) {
+  b""
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_write(
+  _self,
+  _i,
+  _o,
+  _s,
+) {
+  -1
+}
+
+///|
+impl @caps_bundle.CoreCapTransport for HermesWave15Transport with fn file_panel_poll_done(
+  self,
+) {
+  let out = self.panel_done.val
+  self.panel_done.val = None
+  out
+}
+
+///|
+test "extensions_of_session mounts origin, defaults, secrets, net, io, files (raw filePanel), and ecosystem lazily" {
+  let transport : HermesWave15Transport = {
+    kv: Map([]),
+    secrets: Map([]),
+    panel_done: { val: Some("ready"), },
+  }
+  let cap_session = @cap_session.CapSession::new({
+    ..@caps_bundle.NativeCapBundle::memory(),
+    transport: Some(transport),
+  })
+  let exts = build_caps_extensions(
+    config=CapsExtensionsConfig::default(session=Some(cap_session)),
+  )
+  let g = caps_boot(exts, app_id="wave15-app")
+  assert_false(g.vm.is_cap_materialized("origin"))
+  assert_false(g.vm.is_cap_materialized("defaults"))
+  assert_false(g.vm.is_cap_materialized("secrets"))
+  assert_false(g.vm.is_cap_materialized("net"))
+  assert_false(g.vm.is_cap_materialized("io"))
+  assert_false(g.vm.is_cap_materialized("files"))
+  assert_true((cap_session.mount_by_ns("files").unwrap().is_live)())
+  assert_false(g.vm.is_cap_materialized("ecosystem"))
+
+  ignore(
+    caps_eval(
+      g,
+      "globalThis.__panelLog = []; globalThis.__hostEvent = (ch, pl) => globalThis.__panelLog.push(ch + ':' + pl); ''",
+    ),
+  )
+  caps_step(g, 16.0)
+  let panel_res = caps_eval(g, "globalThis.__panelLog.join(',')")
+  assert_eq(panel_res, "filePanel:ready")
+
+  let res = caps_eval(
+    g,
+    (
+      #|(() => {
+      #|  __host.origin.set("a", "1");
+      #|  __host.defaults.set("k", "v");
+      #|  const info = JSON.parse(__host.origin.info());
+      #|  __host.secrets.set("tok", "s");
+      #|  const eco = JSON.parse(__hostEcosystemDispatch("unknown", "op", "{}"));
+      #|  return __host.origin.get("a") + "|" + __host.defaults.get("k") + "|" + info.origin + "|" + __host.secrets.get("tok") + "|" + eco.error;
+      #|})()
+    ),
+  )
+  assert_eq(res, "1|v|wave15-app|s|unknown_service")
+  let _ = cap_session.host(@cap_session.origin_slot).unwrap()
+  let _ = cap_session.host(@cap_session.defaults_slot).unwrap()
+  let _ = cap_session.host(@cap_session.secrets_slot).unwrap()
+  let _ = cap_session.host(@cap_session.net_slot).unwrap()
+  let _ = cap_session.host(@cap_session.io_slot).unwrap()
+  let _ = cap_session.host(@cap_session.files_slot).unwrap()
+  let _ = cap_session.host(@cap_session.ecosystem_slot).unwrap()
+  g.close()
+}

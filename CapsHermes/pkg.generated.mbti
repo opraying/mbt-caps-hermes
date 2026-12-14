@@ -35,7 +35,7 @@ pub fn db_extension(db_driver? : &@Db.SqliteDriver?, data_dir? : String?, fs_dis
 
 pub fn disk_kv_storage_extension(String, (String) -> Result[Bytes, String], (String, Bytes) -> Result[Unit, String]) -> @HermesExtension.EngineExtension
 
-pub fn ecosystem_caps_extension(CapsExtensionsConfig, registry? : EcosystemCapRegistry, on_materialize? : () -> Unit) -> @HermesExtension.EngineExtension
+pub fn ecosystem_caps_extension(CapsExtensionsConfig, registry? : @CapSession.EcosystemCapRegistry, on_materialize? : () -> Unit) -> @HermesExtension.EngineExtension
 
 pub fn ecosystem_error_json(String) -> String
 
@@ -121,17 +121,9 @@ pub(all) struct CapsPreludes {
 }
 pub fn CapsPreludes::none() -> Self
 
-pub struct EcosystemCapRegistry {
-  // private fields
-}
-pub fn EcosystemCapRegistry::dispatch(Self, String, String, String) -> String
-pub fn EcosystemCapRegistry::has_service(Self, String) -> Bool
-pub fn EcosystemCapRegistry::new() -> Self
-pub fn EcosystemCapRegistry::register(Self, String, (String, String) -> String) -> Unit
-pub fn EcosystemCapRegistry::service_names(Self) -> Array[String]
-pub fn EcosystemCapRegistry::unregister(Self, String) -> Bool
-
 // Type aliases
+pub using @CapSession {type EcosystemCapRegistry}
+
 pub using @Fs {type FsDiskOps}
 
 pub using @Fs {type SessionFsHost}

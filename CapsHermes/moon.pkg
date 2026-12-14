@@ -12,7 +12,6 @@ import {
   "opraying/caps/Permissions" @caps_permissions,
   "opraying/caps/Tray" @caps_tray,
   "opraying/caps/Window" @caps_window,
-  "opraying/caps/CapPacket" @packet,
   "opraying/ui-hermes/HermesExtension" @extension,
   "opraying/caps/CapBundle" @caps_bundle,
   "opraying/caps/CapMount" @cap_mount,
@@ -26,6 +25,7 @@ import {
 }
 
 import {
+  "opraying/caps/CapPacket" @packet,
   "opraying/ui-hermes/HermesSession" @guest_session,
   "opraying/ui-host/UiHost",
   "opraying/ui-host/HostTesting",

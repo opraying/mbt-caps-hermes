@@ -281,6 +281,7 @@ pub fn extensions_of_session(
         router.val = Some(ctx.host_events)
         installed.val = true
         session.set_runtime_app_id(Some(ctx.app_id))
+        session.set_runtime_cpu_count(Some(ctx.cpu_count))
         session.set_fallback_dimensions(
           Some(fn() {
             match ctx.device {
@@ -436,6 +437,15 @@ fn emit_channel(
   channel : String,
   fresh : Array[Json],
 ) -> Unit {
+  if spec is Some({ raw_payload: true, .. }) {
+    for item in fresh {
+      match item {
+        String(s) => r.emit(channel, s)
+        other => r.emit(channel, other.stringify())
+      }
+    }
+    return
+  }
   let backlog = r.take_channel(channel)
   let items : Array[Json] = match spec {
     Some({ kind: State, .. }) => []

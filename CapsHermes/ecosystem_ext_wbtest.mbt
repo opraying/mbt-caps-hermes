@@ -33,17 +33,20 @@ test "ecosystem route prefers registry, then injected dispatcher, then error" {
   let fallback : ((String, String, String) -> String)? = Some(fn(s, o, p) {
     "\"fallback:\{s}:\{o}:\{p}\""
   })
-  assert_eq(ecosystem_route(reg, fallback, "iap", "x", "{}"), "\"registry\"")
   assert_eq(
-    ecosystem_route(reg, fallback, "nfc", "scan", "{}"),
+    @cap_session.ecosystem_route(reg, fallback, "iap", "x", "{}"),
+    "\"registry\"",
+  )
+  assert_eq(
+    @cap_session.ecosystem_route(reg, fallback, "nfc", "scan", "{}"),
     "\"fallback:nfc:scan:{}\"",
   )
   assert_eq(
-    ecosystem_route(reg, None, "nfc", "scan", "{}"),
+    @cap_session.ecosystem_route(reg, None, "nfc", "scan", "{}"),
     ecosystem_error_json("unknown_service"),
   )
   assert_eq(
-    ecosystem_route(reg, fallback, "", "scan", "{}"),
+    @cap_session.ecosystem_route(reg, fallback, "", "scan", "{}"),
     ecosystem_error_json("unknown_service"),
   )
 }
