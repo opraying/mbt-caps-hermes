@@ -35,17 +35,6 @@ fn check_attached_bytes_view(
       "expected attached ArrayBuffer, TypedArray, or DataView at arg \{out_idx}",
     )
   }
-  let has_buf = v.has("buffer") catch { e => return Err("\{e}") }
-  if has_buf {
-    let buf = v.get("buffer") catch { e => return Err("\{e}") }
-    defer release_quiet(buf)
-    let buf_ok = buf.is_bytes_view() catch { e => return Err("\{e}") }
-    if !buf_ok {
-      return Err(
-        "detached ArrayBuffer or invalid backing buffer at arg \{out_idx}",
-      )
-    }
-  }
   Ok(())
 }
 

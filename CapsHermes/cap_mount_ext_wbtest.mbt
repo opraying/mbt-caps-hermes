@@ -1652,6 +1652,19 @@ test "files.readBytesInto and files.readBytes reject detached buffers, invalid I
       #|    mustThrow(() => __host.files.readBytesInto(0, x, guardBuf), "bad_args:")
       #|  );
       #|
+      #|  // 6. Poisoned own "buffer" getter on Uint8Array must not be invoked by files.readBytesInto.
+      #|  let getterCalls = 0;
+      #|  const poisonBacking = new ArrayBuffer(4);
+      #|  const viewWithPoisonedGetter = new Uint8Array(poisonBacking);
+      #|  Object.defineProperty(viewWithPoisonedGetter, "buffer", {
+      #|    get() {
+      #|      getterCalls += 1;
+      #|      throw new Error("buffer getter must not run");
+      #|    },
+      #|  });
+      #|  const nPoison = __host.files.readBytesInto(0, off + 13, viewWithPoisonedGetter);
+      #|  const poisonText = dec.decode(new Uint8Array(poisonBacking, 0, nPoison));
+      #|
       #|  return [
       #|    nSub, headSentinelsOk, tailSentinelsOk, subText,
       #|    nSubEof, subEofText, subUnwrittenOk,
@@ -1659,12 +1672,13 @@ test "files.readBytesInto and files.readBytes reject detached buffers, invalid I
       #|    ab.byteLength === 0, detachedViewErr, detachedDataViewErr, detachedAbErr, clonedIntact,
       #|    negIdxErr, negOffErr, negZeroIdxErr, negZeroOffErr, guardIntact,
       #|    badReadBytes.join(","), badReadBytesInto.join(","),
+      #|    nPoison, poisonText, getterCalls === 0,
       #|  ].join("|");
       #|})()
     ),
   )
   assert_eq(
-    res, "6|true|true|OFFSET|4|DATA|true|0|0|true|err|err|err|true|err|err|err|err|true|err,err,err,err,err|err,err,err,err,err",
+    res, "6|true|true|OFFSET|4|DATA|true|0|0|true|err|err|err|true|err|err|err|err|true|err,err,err,err,err|err,err,err,err,err|4|DATA|true",
   )
   assert_eq(panel.last_read_offset.val, 5_000_000_013L)
   g.close()
