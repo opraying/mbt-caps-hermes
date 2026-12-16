@@ -208,7 +208,16 @@ test "tray and hotkeys events reach the unified __hostEvent bus on GuestSession 
 
 ///|
 test "audio.commitBatch executes batched graph/param commands in one JSI crossing" {
-  let g = caps_boot(extensions_of_session(@cap_session.CapSession::memory()))
+  let audio_drv = SessionMockAudioGraphDriver::new()
+  let g = caps_boot(
+    extensions_of_session(
+      @cap_session.CapSession::new({
+        ..@caps_bundle.NativeCapBundle::memory(),
+        audio: audio_drv,
+        audio_factory: Some(fn() { audio_drv }),
+      }),
+    ),
+  )
   let js =
     #|(() => {
     #|  const off = __host.audio.createContext(48000, 1, 512);
