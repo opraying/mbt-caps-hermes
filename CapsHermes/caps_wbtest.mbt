@@ -112,19 +112,17 @@ test "GuestSession exposes __host.db and __host.fs sync and async HLT1 ops" {
 ///|
 test "GuestSession exposes __host.window chrome state" {
   let dragged : Ref[Bool] = { val: false, }
-  let scope = @cap_session.SessionScope::new(
-    primary_window={
-      ..@cap_session.PrimaryWindowHooks::noop(),
-      title: "Initial",
-      chrome: @caps_window.WindowChromeState::default(
-        window_chrome=Some("macos"),
-        titlebar_style="hidden",
-        transparent=true,
-      ),
-      set_title: fn(_t) { () },
-      start_drag: fn() { dragged.val = true },
-    },
-  )
+  let scope = @cap_session.SessionScope::new(primary_window={
+    ..@cap_session.PrimaryWindowHooks::noop(),
+    title: "Initial",
+    chrome: @caps_window.WindowChromeState::default(
+      window_chrome=Some("macos"),
+      titlebar_style="hidden",
+      transparent=true,
+    ),
+    set_title: fn(_t) { () },
+    start_drag: fn() { dragged.val = true },
+  })
   let exts = extensions_of_session(
     @cap_session.CapSession::new(@caps_bundle.NativeCapBundle::memory(), scope~),
   )

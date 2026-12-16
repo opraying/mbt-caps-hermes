@@ -187,7 +187,7 @@ pub fn extension_of_erased(
       }
       Ok(())
     },
-    install_prelude=install_prelude,
+    install_prelude~,
     on_begin_frame=fn() {
       guard router.val is Some(r) else { return }
       if !stash.is_empty() {
@@ -285,7 +285,8 @@ pub fn[H] extension_of(
 pub fn extensions_of_session(
   session : @cap_session.CapSession,
   close_on_destroy~ : Bool = true,
-  preludes~ : Map[String, (@HostSession.Session) -> Result[Unit, String]] = Map([]),
+  preludes~ : Map[String, (@HostSession.Session) -> Result[Unit, String]] = Map([],
+  ),
   web_preludes~ : CapsPreludes = CapsPreludes::none(),
   extra~ : Array[@extension.EngineExtension] = [],
 ) -> Array[@extension.EngineExtension] {
@@ -678,7 +679,9 @@ fn is_absolute_addon_path(path : String) -> Bool {
     let is_ascii_letter = (drive >= 'A'.to_int() && drive <= 'Z'.to_int()) ||
       (drive >= 'a'.to_int() && drive <= 'z'.to_int())
     let sep = path[2].to_int()
-    if is_ascii_letter && path[1].to_int() == ':'.to_int() && (sep == '/'.to_int() || sep == '\\'.to_int()) {
+    if is_ascii_letter &&
+      path[1].to_int() == ':'.to_int() &&
+      (sep == '/'.to_int() || sep == '\\'.to_int()) {
       return true
     }
   }
@@ -723,7 +726,9 @@ pub fn verify_file_sha256(
         if actual == expected {
           Ok(())
         } else {
-          Err("napi addon \{path} sha256 mismatch: expected \{expected}, got \{actual}")
+          Err(
+            "napi addon \{path} sha256 mismatch: expected \{expected}, got \{actual}",
+          )
         }
       }
       Err(e) => Err("napi addon \{path} read failed: \{e}")
@@ -779,7 +784,10 @@ pub fn napi_addon_extension(
     if norm_sym is Some(sym) {
       if @HostSession.lookup_static_napi_symbol(sym) is Some(addr) {
         session.register_napi_module(name, addr) catch {
-          e => return Err("register static napi module \{name} (\{sym}) failed: \{e}")
+          e =>
+            return Err(
+              "register static napi module \{name} (\{sym}) failed: \{e}",
+            )
         }
         return Ok(())
       }
@@ -803,16 +811,21 @@ pub fn napi_addon_extension(
             )
           }
         }
-        session.register_napi_addon(name, p, verify=verify) catch {
+        session.register_napi_addon(name, p, verify~) catch {
           e => return Err("register napi addon \{name} failed: \{e}")
         }
       }
       (None, Some(sym)) =>
         session.register_static_napi_module(name, sym) catch {
-          e => return Err("register static napi module \{name} (\{sym}) failed: \{e}")
+          e =>
+            return Err(
+              "register static napi module \{name} (\{sym}) failed: \{e}",
+            )
         }
       (None, None) =>
-        return Err("napi addon \{name}: missing path, static_symbol, or init_fn_addr")
+        return Err(
+          "napi addon \{name}: missing path, static_symbol, or init_fn_addr",
+        )
     }
     Ok(())
   })

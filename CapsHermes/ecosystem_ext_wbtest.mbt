@@ -59,10 +59,9 @@ test "ecosystem extension installs __hostEcosystemDispatch lazily" {
   })
   let materialized : Ref[Int32] = Ref(0)
   let ext = extension_of(
-    @cap_session.ecosystem_cap_mount(
-      registry=reg,
-      on_materialize=fn() { materialized.val += 1 },
-    ),
+    @cap_session.ecosystem_cap_mount(registry=reg, on_materialize=fn() {
+      materialized.val += 1
+    }),
     install_prelude=ecosystem_prelude_installer(),
   )
   assert_eq(ext.cap_name, "ecosystem")

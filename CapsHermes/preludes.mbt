@@ -123,7 +123,8 @@ fn ecosystem_prelude_installer() -> (@HostSession.Session) -> Result[
       defer release_val_quiet(eco)
       eco.get("dispatch")
     }) catch {
-      e => return Err("install __hostEcosystemDispatch lazy global failed: \{e}")
+      e =>
+        return Err("install __hostEcosystemDispatch lazy global failed: \{e}")
     }
     Ok(())
   }
@@ -137,9 +138,7 @@ fn webaudio_prelude_installer(
     fn(session : @HostSession.Session) -> Result[Unit, String] {
       try {
         for
-          name in [
-            "AudioContext", "OfflineAudioContext", "webkitAudioContext",
-          ] {
+          name in ["AudioContext", "OfflineAudioContext", "webkitAudioContext"] {
           session.install_lazy_global(name, enumerable=true, call_rt => {
             @extension.ensure_lazy_hbc(
               call_rt, "__hostLazy_webaudio", hbc, "host://cap-webaudio.hbc",

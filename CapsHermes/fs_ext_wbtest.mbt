@@ -44,10 +44,16 @@ test "fs_host canonicalization, .. escape rejection, and symlink jail enforcemen
   )
   assert_true(@caps_fs.canonicalize_session_fs_path("..") is Err(_))
   assert_true(@caps_fs.canonicalize_session_fs_path("../secret.txt") is Err(_))
-  assert_true(@caps_fs.canonicalize_session_fs_path("notes/../../secret.txt") is Err(_))
-  assert_true(@caps_fs.canonicalize_session_fs_path("notes/../other.txt") is Err(_))
+  assert_true(
+    @caps_fs.canonicalize_session_fs_path("notes/../../secret.txt") is Err(_),
+  )
+  assert_true(
+    @caps_fs.canonicalize_session_fs_path("notes/../other.txt") is Err(_),
+  )
   assert_true(@caps_fs.canonicalize_session_fs_path("/etc/passwd") is Err(_))
-  assert_true(@caps_fs.canonicalize_session_fs_path("C:\\Windows\\win.ini") is Err(_))
+  assert_true(
+    @caps_fs.canonicalize_session_fs_path("C:\\Windows\\win.ini") is Err(_),
+  )
   assert_true(@caps_fs.canonicalize_session_fs_path("~/secret") is Err(_))
   assert_true(@caps_fs.canonicalize_session_fs_path("bad\u0000.txt") is Err(_))
 
@@ -105,8 +111,12 @@ test "fs_host canonicalization, .. escape rejection, and symlink jail enforcemen
     0,
   )
 
-  assert_true(@caps_fs.verify_session_fs_jail(root, "safe_link/ok.txt") is Ok(_))
-  assert_true(@caps_fs.verify_session_fs_jail(root, "esc_dir/secret.txt") is Err(_))
+  assert_true(
+    @caps_fs.verify_session_fs_jail(root, "safe_link/ok.txt") is Ok(_),
+  )
+  assert_true(
+    @caps_fs.verify_session_fs_jail(root, "esc_dir/secret.txt") is Err(_),
+  )
   assert_true(@caps_fs.verify_session_fs_jail(root, "esc_file.txt") is Err(_))
   assert_true(@caps_fs.verify_session_fs_jail(root, "dangling.txt") is Err(_))
 
@@ -141,7 +151,9 @@ test "fs_host canonicalization, .. escape rejection, and symlink jail enforcemen
     rename: fn(_, _) { Ok(()) },
   }
   let g = caps_boot([
-    extension_of(@caps_fs.fs_cap_mount(fs_root=Some(root), fs_disk=Some(disk_ops))),
+    extension_of(
+      @caps_fs.fs_cap_mount(fs_root=Some(root), fs_disk=Some(disk_ops)),
+    ),
   ])
   let js_res = g.vm
     .runtime()
