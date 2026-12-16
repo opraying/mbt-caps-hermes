@@ -23,5 +23,5 @@ import {
   "opraying/caps@0.4.2",
   "opraying/hermes@0.2.4",
   "opraying/ui-hermes@0.1.9",
-  "opraying/ui-host@0.1.69",
+  "opraying/ui-runtime@0.1.0",
 }

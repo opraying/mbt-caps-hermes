@@ -23,8 +23,8 @@ import {
   "opraying/caps/Tray" @caps_tray,
   "opraying/caps/Window" @caps_window,
   "opraying/ui-hermes/HermesSession" @guest_session,
-  "opraying/ui-host/UiHost",
-  "opraying/ui-host/HostTesting",
+  "opraying/ui-runtime/UiHost",
+  "opraying/ui-runtime/HostTesting",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
 } for "wbtest"
