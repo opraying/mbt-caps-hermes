@@ -3,7 +3,7 @@
 
 name = "opraying/caps-hermes"
 
-version = "0.4.4"
+version = "0.4.6"
 
 repository = "https://github.com/opraying/mbt-caps-hermes"
 
@@ -22,6 +22,6 @@ description = "Hermes engine extensions for opraying/caps: fs, db, crypto, intl,
 import {
   "opraying/caps@0.4.2",
   "opraying/hermes@0.2.4",
-  "opraying/ui-hermes@0.1.9",
+  "opraying/ui-hermes@0.1.11",
   "opraying/ui-runtime@0.1.0",
 }
